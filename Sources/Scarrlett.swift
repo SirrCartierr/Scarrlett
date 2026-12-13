@@ -25,15 +25,33 @@ struct Deck: View {
   @State private var library = Library()
   @AppStorage("source") private var source = "Local"
   @State private var showQueue = false
+  @Namespace private var tabs
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var sourceBar: some View {
+    HStack(spacing: 2) {
+      ForEach(["Local", "Apple Music", "YouTube"], id: \.self) { name in
+        Button {
+          withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { source = name }
+        } label: {
+          Text(name).font(.system(size: 13, weight: .medium))
+            .foregroundStyle(source == name ? .primary : .secondary)
+            .padding(.horizontal, 15).padding(.vertical, 7).contentShape(Capsule())
+            .background {
+              if source == name {
+                Capsule().fill(.primary.opacity(0.12)).matchedGeometryEffect(id: "source", in: tabs)
+              }
+            }
+        }.buttonStyle(.plain).accessibilityAddTraits(source == name ? .isSelected : [])
+      }
+    }.padding(4).glassEffect()
+  }
 
   var body: some View {
     VStack(spacing: 20) {
       HStack {
         Text("Scarrlett").font(.system(size: 24, weight: .medium, design: .serif)).italic()
         Spacer()
-        Picker("Source", selection: $source) {
-          ForEach(["Local", "Apple Music", "YouTube"], id: \.self) { Text($0) }
-        }.labelsHidden().pickerStyle(.segmented).fixedSize()
         Spacer()
         HStack {
           Button("Queue", systemImage: "list.bullet") { withAnimation { showQueue.toggle() } }
@@ -42,7 +60,7 @@ struct Deck: View {
           Button("Open", systemImage: "plus", action: p.openFiles).keyboardShortcut("o")
         }.labelStyle(.iconOnly).buttonStyle(.glass).opacity(source == "Local" ? 1 : 0).disabled(
           source != "Local")
-      }
+      }.overlay { sourceBar }
       Group {
         if source == "Local" {
           local
@@ -71,12 +89,12 @@ struct Deck: View {
             Text("Queue · " + String(p.tracks.count)).font(.headline)
             ScrollView {
               LazyVStack(alignment: .leading) {
-                ForEach(p.tracks.indices, id: \.self) { i in
+                ForEach(Array(p.tracks.enumerated()), id: \.offset) { i, track in
                   Button {
                     p.load(i)
                   } label: {
                     Label(
-                      p.tracks[i].deletingPathExtension().lastPathComponent,
+                      track.deletingPathExtension().lastPathComponent,
                       systemImage: i == p.index ? "waveform" : "music.note"
                     )
                     .lineLimit(1).padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +126,7 @@ struct Deck: View {
             value: Binding(get: { p.time }, set: { p.seek($0) }),
             in: 0...max(0.01, p.audio?.duration ?? 0)
           )
-          .disabled(p.audio == nil).accessibilityLabel("Position")
+          .tint(.primary).disabled(p.audio == nil).accessibilityLabel("Position")
           Text(stamp(p.audio?.duration ?? 0))
         }.buttonStyle(.plain).labelStyle(.iconOnly).font(.title3).monospacedDigit().padding(22)
           .glassEffect()
@@ -122,31 +140,54 @@ struct Deck: View {
         if p.tracks.isEmpty {
           Button("Open music", systemImage: "music.note", action: p.openFiles)
             .buttonStyle(.glass).controlSize(.extraLarge)
-        } else {
+        } else if let track = p.tracks.indices.contains(p.index) ? p.tracks[p.index] : nil {
           ZStack {
             ForEach(0..<18, id: \.self) { n in
               Ellipse().stroke(.primary.opacity(0.22), lineWidth: 0.8)
                 .frame(width: 84, height: 166).rotationEffect(.degrees(Double(n) * 10))
             }
           }.rotationEffect(.degrees(p.time * 4)).frame(height: 170)
-          Text(p.tracks[p.index].deletingPathExtension().lastPathComponent)
+          Text(track.deletingPathExtension().lastPathComponent)
             .font(.system(size: 32, design: .serif)).lineLimit(2)
         }
       }
     } else {
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 22) {
-            ForEach(p.lines.indices, id: \.self) { i in
-              Button(p.lines[i].words.isEmpty ? "♪" : p.lines[i].words) { p.seek(p.lines[i].time) }
-                .buttonStyle(.plain).font(.system(size: 36, weight: .medium, design: .serif))
-                .opacity(i == p.active ? 1 : 0.55).id(i)
+      let lines = p.lines
+      let active = p.active
+      GeometryReader { bounds in
+        ScrollViewReader { proxy in
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+              ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                Button(line.words.isEmpty ? "♪" : line.words) { p.seek(line.time) }
+                  .buttonStyle(.plain)
+                  .font(
+                    .system(
+                      size: min(36, max(24, bounds.size.width / 20)), weight: .medium,
+                      design: .serif)
+                  )
+                  .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                  .opacity(i == active ? 1 : 0.44).id(i)
+              }
+            }.padding(.horizontal, bounds.size.width * 0.065)
+              .padding(.vertical, max(0, bounds.size.height / 2 - 21))
+          }.scrollIndicators(.hidden)
+            .mask(
+              LinearGradient(
+                stops: [
+                  .init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                  .init(color: .black, location: 0.82), .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            )
+            .onChange(of: active, initial: true) { _, row in
+              if let row {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
+                  proxy.scrollTo(row, anchor: .center)
+                }
+              }
             }
-          }.padding(.vertical, 100)
-        }.id(p.index).onChange(of: p.active) {
-          if let i = p.active { withAnimation { proxy.scrollTo(i, anchor: .center) } }
         }
-      }
+      }.id(p.audio?.url)
     }
   }
 }
@@ -155,9 +196,12 @@ struct Backdrop: NSViewRepresentable {
   func makeNSView(context: Context) -> NSVisualEffectView {
     let v = NSVisualEffectView()
     v.blendingMode = .behindWindow
-    v.material = .underWindowBackground
+    v.material = .popover
     v.state = .active
     return v
   }
-  func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+  func updateNSView(_ view: NSVisualEffectView, context: Context) {
+    view.window?.isOpaque = false
+    view.window?.backgroundColor = .clear
+  }
 }
