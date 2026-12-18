@@ -1,0 +1,231 @@
+import Foundation
+import CryptoKit
+
+enum MusicLyrics {
+  typealias Object = MusicRows.Obj
+  private static func page(_ endpoint:String, _ fields:[String:String]) async throws -> Object {
+    var body:[String:Any] = fields
+    body["context"] = ["client":["clientName":"WEB_REMIX","clientVersion":"1.20261210.01.00","hl":"en","gl":"MY"]]
+    var req = URLRequest(url:URL(string:"https://music.youtube.com/youtubei/v1/"+endpoint+"?prettyPrint=false")!, timeoutInterval:6)
+    req.httpMethod = "POST"
+    req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+    req.httpBody = try JSONSerialization.data(withJSONObject:body)
+    let (data,response) = try await MusicNetwork.lyrics.data(for:req)
+    guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 6_000_000,
+          let root = try JSONSerialization.jsonObject(with:data) as? Object else { throw URLError(.badServerResponse) }
+    return root
+  }
+  static func decode(_ root:Object) -> LyricSheet {
+    let contents = root["contents"]
+    if let timed = MusicRows.at(contents,"elementRenderer","newElement","type","componentType","model","timedLyricsModel","lyricsData","timedLyricsData") as? [Object] {
+      let lines:[Line] = timed.compactMap { row in
+        guard let text = row["lyricLine"] as? String,
+          let raw = MusicRows.at(row,"cueRange","startTimeMilliseconds"),
+          let ms = Double(String(describing:raw)), ms.isFinite, ms >= 0 else { return nil }
+        return Line(time:ms/1000,words:text)
+      }
+      if !lines.isEmpty { return .init(lines:lines,credit:"YouTube Music") }
+    }
+    let blocks = MusicRows.at(contents,"sectionListRenderer","contents") as? [Object] ?? []
+    let text = blocks.map { MusicRows.label(MusicRows.at($0,"musicDescriptionShelfRenderer","description")) }
+      .joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !text.isEmpty else { return .init() }
+    return .init(plain:text,credit:"YouTube Music")
+  }
+  static func fetch(_ id:String) async -> LyricSheet {
+    do {
+      let next = try await page("next",["videoId":id])
+      let tabs = MusicRows.at(next,"contents","singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","tabs") as? [Object] ?? []
+      guard let key = tabs.compactMap({ MusicRows.at($0,"tabRenderer","endpoint","browseEndpoint","browseId") as? String }).first(where:{$0.hasPrefix("MPLY")}) else { return .init() }
+      try Task.checkCancellation()
+      return decode(try await page("browse",["browseId":key]))
+    } catch { return .init(status:"Lyrics service unavailable") }
+  }
+}
+
+extension LyricSheet {
+  static let missing = "Lyrics unavailable for this track"
+  static let temporary = "Lyrics temporarily unavailable"
+  static let loading = "Looking for lyrics…"
+  var priority:Int {
+    guard !empty else {return 0}
+    let exact=credit=="YouTube Music" || credit.hasSuffix("local ytm-rs") || credit=="Lyrics from Unison"
+    let companion=lines.contains{!$0.translation.isEmpty || !$0.pronunciation.isEmpty}
+    let completeness=lines.isEmpty ? plain.count:lines.reduce(0){$0+$1.words.count}
+    let sparse=completeness<40 && !exact
+    let rank=quality*100 + (exact ? 16:0) + (companion ? 8:0) + min(7,completeness/120)
+    return max(1,rank - (approximate ? 110:0) - (sparse ? 46:0))
+  }
+  func valid(for info:SongInfo) -> Bool {
+    guard !empty, plain.utf8.count < 400_000, lines.count < 5000 else { return false }
+    if lines.isEmpty { return !plain.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    guard lines.contains(where:{ !$0.words.isEmpty }) else { return false }
+    var last = -Double.infinity
+    for line in lines {
+      guard line.time.isFinite, line.time >= last, line.time > -60, line.words.utf8.count < 16_384,
+            info.duration <= 0 || line.time < info.duration + 5 else { return false }
+      last = line.time
+    }
+    return true
+  }
+}
+
+// One request per recording and provider selection. The current player and
+// queued listeners share the partial results. A superseded request may never
+// finish into the next generation of the same recording.
+actor LyricDepot {
+  static let shared = LyricDepot()
+  struct Result: Sendable {
+    var sheets:[LyricSheet] = []
+    var failure = ""
+    var cached = false
+    var refreshing = false
+    var best:LyricSheet { sheets.max { $0.priority < $1.priority } ?? .init(status:failure) }
+  }
+  private typealias Sink = AsyncStream<Result>.Continuation
+  private struct Flight {
+    var generation:UUID
+    var sinks:[UUID:Sink]
+    var latest = Result()
+    var task:Task<Void,Never>?
+  }
+  private struct Entry:Codable {
+    let key:String
+    let date:Date
+    let sheet:LyricSheet
+  }
+  private var active = [String:Flight]()
+  private var completed = [String:(Date,Result)]()
+  let directory:URL
+  typealias Provider = @Sendable (String,SongInfo,String) async -> LyricSheet
+  let provider:Provider
+  init(directory:URL = URL.cachesDirectory.appending(path:"Scarrlett/Lyrics-v2"),provider:Provider? = nil) {
+    self.directory = directory
+    self.provider = provider ?? { source,song,id in
+      switch source {
+      case "music": await MusicLyrics.fetch(id)
+      case "unison": await Catalog.unison(song,id:id)
+      case "better": await Catalog.better(song)
+      case "local": LocalLyrics.read(id:id,song:song)
+      default: await Catalog.lrclib(song)
+      }
+    }
+  }
+  private func cacheURL(_ key:String) -> URL {
+    directory.appending(path:SHA256.hash(data:Data(key.utf8)).map{String(format:"%02x",$0)}.joined()+".json")
+  }
+  private func cached(_ key:String, song:SongInfo) -> Result? {
+    if let (date,hit) = completed[key], Date().timeIntervalSince(date) < (hit.sheets.isEmpty ? 45:1800),
+       hit.sheets.allSatisfy({$0.valid(for:song)}) {
+      var copy=hit; copy.cached = true; return copy
+    }
+    let url = cacheURL(key)
+    guard FileManager.default.fileExists(atPath:url.path) else { return nil }
+    guard let bytes = try? Data(contentsOf:url,options:.mappedIfSafe), bytes.count < 2_000_000,
+          let entry = try? JSONDecoder().decode(Entry.self,from:bytes), entry.key == key,
+          (0..<86400).contains(Date().timeIntervalSince(entry.date)),
+          ["LRCLIB","Lyrics from Unison","Better Lyrics"].contains(entry.sheet.credit),
+          entry.sheet.valid(for:song) else {
+      try? FileManager.default.removeItem(at:url); return nil
+    }
+    return Result(sheets:[entry.sheet],cached:true,refreshing:entry.sheet.quality==1 || Date().timeIntervalSince(entry.date)>1800)
+  }
+  private func save(_ result:Result,key:String) {
+    guard result.failure != LyricSheet.temporary else { return }
+    if completed.count >= 48, let old = completed.min(by:{$0.value.0 < $1.value.0})?.key { completed[old] = nil }
+    completed[key] = (Date(),result)
+    let best = result.best
+    guard ["LRCLIB","Lyrics from Unison","Better Lyrics"].contains(best.credit),
+          !best.empty,!best.approximate else {return}
+    let entry = Entry(key:key,date:Date(),sheet:best)
+    guard let data = try? JSONEncoder().encode(entry), data.count < 2_000_000 else { return }
+    let manager = FileManager.default
+    try? manager.createDirectory(at:directory,withIntermediateDirectories:true)
+    try? data.write(to:cacheURL(key),options:.atomic)
+    if let all = try? manager.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.contentModificationDateKey]), all.count > 100 {
+      let files = all.filter{$0.pathExtension == "json"}.sorted { a,b in
+        let dates:Set<URLResourceKey> = [.contentModificationDateKey]
+        return ((try? a.resourceValues(forKeys:dates).contentModificationDate) ?? .distantPast) < ((try? b.resourceValues(forKeys:dates).contentModificationDate) ?? .distantPast)
+      }
+      for old in files.dropLast(90) { try? manager.removeItem(at:old) }
+    }
+  }
+
+  func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,local:Bool=false) -> AsyncStream<Result> {
+    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + (local ? "|y":"")
+    let (stream,sink) = AsyncStream<Result>.makeStream(bufferingPolicy:.bufferingNewest(2))
+    var seed=Result()
+    if !force, let hit=cached(key,song:song) {
+      sink.yield(hit)
+      if !hit.refreshing {sink.finish();return stream}
+      seed=hit
+    }
+    let token = UUID()
+    sink.onTermination = { [weak self] _ in Task { await self?.detach(token,key:key) } }
+    if var flight = active[key] {
+      flight.sinks[token]=sink
+      active[key]=flight
+      if !flight.latest.sheets.isEmpty { sink.yield(flight.latest) }
+      return stream
+    }
+    let generation=UUID()
+    active[key] = Flight(generation:generation,sinks:[token:sink],latest:seed)
+    let work = Task { [provider] in
+      var sources=["music"]
+      if local {sources.append("local")}
+      if unison {sources.append("unison")}
+      if !song.artist.isEmpty && !song.title.isEmpty {
+        if song.duration>0 || !song.album.isEmpty {sources.append("lrclib")}
+        if better && song.duration>0 && !song.album.isEmpty {sources.append("better")}
+      }
+      await withTaskGroup(of:LyricSheet.self) { group in
+        for source in sources {
+          group.addTask {
+            var sheet = await provider(source,song,id)
+            if sheet.status == "Lyrics service unavailable", !Task.isCancelled {
+              try? await Task.sleep(for:.milliseconds(600))
+              if !Task.isCancelled { sheet = await provider(source,song,id) }
+            }
+            return sheet
+          }
+        }
+        var result = seed, transient = false, instrumental = false
+        var refreshed=Set<String>()
+        for await sheet in group {
+          guard !Task.isCancelled, active[key]?.generation == generation else { return }
+          if sheet.status == "Instrumental" { instrumental = true }
+          if sheet.status == "Lyrics service unavailable" { transient = true }
+          guard sheet.valid(for:song) else { continue }
+          if let i=result.sheets.firstIndex(where:{$0.credit==sheet.credit}) {
+            if sheet.priority<result.sheets[i].priority { continue }
+            result.sheets[i]=sheet
+          } else {result.sheets.append(sheet)}
+          refreshed.insert(sheet.credit)
+          result.cached = !refreshed.contains(result.best.credit)
+          result.refreshing=true
+          active[key]?.latest = result
+          for s in active[key]!.sinks.values { s.yield(result) }
+        }
+        guard !Task.isCancelled, active[key]?.generation == generation,let flight = active.removeValue(forKey:key) else { return }
+        if result.sheets.isEmpty {
+          result.failure = instrumental ? "Instrumental" : transient ? LyricSheet.temporary : LyricSheet.missing
+        }
+        result.refreshing=false
+        // A failed refresh must never extend a stale disk entry or suppress a retry.
+        // An unrelated lower-ranked response cannot renew the original
+        // timestamp of a cached winner that the provider did not confirm.
+        if !result.cached && (!transient || result.best.quality>=2) {
+          save(result,key:key)
+        }
+        for s in flight.sinks.values { s.yield(result);s.finish() }
+      }
+    }
+    active[key]?.task = work
+    return stream
+  }
+  private func detach(_ token:UUID,key:String) {
+    active[key]?.sinks[token]=nil
+    if active[key]?.sinks.isEmpty == true { active.removeValue(forKey:key)?.task?.cancel() }
+  }
+}
+

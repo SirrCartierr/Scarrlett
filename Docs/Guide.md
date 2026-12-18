@@ -1,0 +1,68 @@
+# Using Scarrlett
+
+[Download Scarrlett 1.1.8](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.1.8) · [Back to the README](../README.md)
+
+## First listen
+
+1. Select a Quick Pick on Home. Listen Again, Made for You and Similar Artists appear as listening history and related music become available.
+2. Open Explore for music charts, new releases, genres and moods. Select a cover for details or use its hover button to play. Scarrlett uses the Malaysian catalog and offers Malaysian and global charts.
+3. Press ⌘K from any tab. Play a suggestion directly or press Return to browse songs, artists, albums and playlists. Press Escape to dismiss suggestions. Clear previous searches individually or all at once from the empty field.
+4. Click the artwork, title or credits in the playback bar to open Now Playing. Use Artwork or Lyrics to switch views. Scarrlett remembers the view. Press Escape or click the down arrow to return. The microphone and ⌘L also open lyrics.
+5. Use the heart to save a recording with its cover in Liked Songs. Older likes from other services open a search for a matching recording. The sliders menu contains artwork, lyrics, timing and appearance preferences. Press ⇧⌘M for the mini player.
+
+## Queue and playback
+
+Open a song’s menu to choose Play Next or Add to Queue. Use ⌘U for the queue. Drag a handle onto another row to reorder, use the minus button to remove, or select a queued song to play it immediately. Starting an album or playlist replaces Up Next with the remaining tracks in that collection.
+
+Shuffle changes the remaining order. Turn it off to restore the original order of tracks still waiting. Repeat cycles through All, One and Off. Repeat takes priority over similar songs. Autoplay starts enabled for streaming, remembers its setting and fills the queue with similar music after manual selections. Switch it off to stop after the current queue finishes with Repeat off.
+
+Recent searches and listening history stay on this Mac. Scarrlett sends search terms, artist, collection and recording IDs to YouTube Music for results and related music. Personalisation uses local history and public recommendations. No Google sign-in is required.
+
+Scarrlett accesses public tracks without signing in and uses AVQueuePlayer to play audio from Google. This unofficial integration depends on YouTube's web service and can break if it changes. Some recordings require an account or are unavailable in your region. Search for another version if needed.
+
+## Lyrics Style
+
+Timed lyrics follow the current line with **Glide + Centre** by default. If your saved style uses Manual, press **Resume following** to switch to Glide. This keeps your chosen placement. To reset both options, open **Lyrics Style → Customise → Flow** and choose **Use Glide + Centre** while in Manual, then press Done.
+
+Lyrics Style opens in a centred glass panel above the playback bar. The preview background no longer blocks clicks when a song has album artwork. On shorter windows, scroll the options below the tabs while the preview and actions stay visible.
+
+The launch background moves before playback starts. Open the sliders menu and turn on **Animate waves and album colours** to see it. Reduce Motion, low power and serious thermal pressure pause decorative animation. A still, full-window red scene remains available offline. The lyric view has no panel. Background dim and Subtle gradient affect the full Now Playing backdrop.
+
+Scarrlett prepares the next recording as soon as the current buffer is stable. This can use extra bandwidth for one queued song. Opening bytes are held in memory and discarded when the target changes. Click Pause during a slow connection to keep the item paused when it becomes ready.
+
+Choose **Timed example** in Lyrics Style to see genuine cue boundaries in a separate example. Editing an automatic colour switches that palette to Fixed. The previous and following lines have separate colours. Use the style menu to save a named copy. The editor preserves language settings when a visual preset is reset.
+
+Open Now Playing and choose Lyrics Style, or open the sliders menu and choose Lyrics Style. Select Scarrlett, Velvet, Pulse, Afterglow, Ink, Parallel or Garnet. Garnet pairs soft rose word highlights with rounded type and a gentle glide. Customise opens Flow, Colour, Type and Languages. Use the name menu under the preview for Save As, Rename, Duplicate and Delete. Only **Done** saves changes on this Mac, including named styles and swatches. **Cancel**, **Escape** or a click outside the panel restores the opening settings. When naming a style, Escape first cancels the name. Press it again to leave the editor. Outside clicks are consumed without seeking or starting playback.
+
+Glide eases into the next line. Line moves more quickly. Manual keeps your scroll position until you choose to jump or resume following. In either automatic mode, scroll to read ahead. Following resumes four seconds after scrolling settles, or after the delay you choose in Flow. **Resume only when I click** keeps the pause until you return using **Back to current line**, click a timed lyric or seek. Changing tracks starts a fresh view.
+
+A lyric and its translation share the centre when both fit. If a translation makes the group too tall, the original takes priority. For an original longer than the panel, word timing lets the view follow the sung row. Without word timing, the first part stays visible and you can scroll to read the rest. Recording timing stays separate in the sliders menu, in steps of 0.1 seconds.
+
+Timed highlights follow supplied word or syllable boundaries. Lines without those cues use line emphasis. Untimed lyrics scroll manually. The Languages panel can override the default companion text for each language. Pronunciation may be automatic and can be wrong, especially for names, short verses and mixed languages.
+
+## Finding lyrics
+
+Imports take priority, followed by matches you have saved. In the sliders menu, **YouTube Music and LRCLIB** controls online lookup. The existing online and Unison preferences are preserved. **Better Lyrics** and **Local ytm-rs lyrics** start enabled and have their own switches.
+
+- YouTube Music receives the video ID. [LRCLIB](https://lrclib.net/) receives song metadata. **Find lyrics** also sends the search terms you enter to LRCLIB.
+- [Unison](https://unison.betterlyrics.org/) receives the video ID and can also search by song, artist and duration or album. The source and submitter links appear when available.
+- [Better Lyrics](https://docs.betterlyrics.org/) receives title, artist, album and duration for a public cached TTML lookup. A miss falls through to the other sources. No bundled API keys are needed.
+- Online lookups include up to two upcoming tracks while music plays. Turning off online lookup stops new online lyric requests. It does not disable audio streaming.
+- **Local ytm-rs lyrics** reads matching version 1 cache files in `~/Library/Application Support/ytm-rs/lyrics_cache`. Only candidate recording IDs are checked. No local lyric files are uploaded or modified. ytm-rs can stay closed. A separate release with matching metadata may be offered for your approval if the exact one lacks lyrics.
+
+The first usable result appears while other enabled sources finish. More precise timing, matching recording IDs and companion text can improve the result. **Source** and **Find lyrics** save your chosen lyrics for that video ID in `~/Library/Application Support/Scarrlett/Matches`. **Use automatic** clears the choice. You can also refresh automatic results. Alternate recordings are marked as approximate. Use the timing stepper for small adjustments.
+
+Automatic matches are reused in memory for up to 30 minutes. Eligible LRCLIB, Better Lyrics and Unison results can be cached on disk for up to 24 hours, with earlier revalidation. Empty matches are kept in memory briefly. Temporary failures are retried. Lyrics, translations and timing quality vary by recording.
+
+## Lyric files
+
+Press ⌘O to open local audio or an M3U/M3U8 playlist. Place a matching UTF-8 file beside the song, such as `Song.lrc` next to `Song.mp3`. For a streaming track, open **Appearance and lyrics → Import LRC or TTML**.
+
+Standard LRC timestamps enable line following. Enhanced tags enable word highlighting. A second line at the same timestamp can carry a translation. Romanisation uses the system transliterator. The app does not generate translations.
+
+```text
+[00:02.00]<00:02.00>After <00:03.00>rain
+[00:02.00]Selepas hujan
+```
+
+Imported lyrics are copied into `~/Library/Application Support/Scarrlett/Lyrics` using the video ID for streaming and a metadata hash for local files. Previous metadata-based imports remain readable. They take precedence over automatic matches. Import again to replace the saved copy. Preferences and timing offsets remain on the Mac.

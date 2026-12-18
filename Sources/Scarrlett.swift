@@ -1,207 +1,346 @@
-import Combine
-import MusicKit
 import SwiftUI
 
 @main struct Scarrlett: App {
+  @State private var p = Player()
   var body: some Scene {
     Window("Scarrlett", id: "player") {
-      Deck().containerBackground(.clear, for: .window)
-        .onAppear {
-          NSApp.setActivationPolicy(.regular)
-          NSApp.activate(ignoringOtherApps: true)
+      Deck(p: p).onAppear {
+        p.startClock()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+      }
+    }.windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 686)
+    Window("Mini Player", id: "mini") {
+      Mini(p: p)
+    }.windowLevel(.floating).windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
+  }
+}
+
+struct Mini: View {
+  let p: Player
+  @AppStorage("look") var look = Look.original
+  @Environment(\.openWindow) var openWindow
+  var body: some View {
+    HStack(spacing: 14) {
+      Sleeve(p: p).frame(width: 62, height: 62).clipShape(.rect(cornerRadius: 12))
+      VStack(alignment: .leading, spacing: 7) {
+        Text(p.info?.title ?? p.source).font(.headline)
+        if let i = p.active, p.sheet.lines.indices.contains(i) {
+          Text(p.sheet.lines[i].words).foregroundStyle(.secondary)
+        } else {
+          Text(p.info?.artist ?? "Open Scarrlett").foregroundStyle(.secondary)
         }
-    }.windowStyle(.hiddenTitleBar).defaultSize(width: 930, height: 590)
+      }.frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
+      Transport(p: p, mini: true).disabled(p.info == nil)
+      Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
+        openWindow(id: "player")
+      }.labelStyle(.iconOnly).buttonStyle(.glass)
+    }.padding(15).frame(width: 490, height: 98).background(Aura(p: p, look: look)).foregroundStyle(
+      .white
+    ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
+  }
+}
+
+private struct PlayBarBounds: PreferenceKey {
+  static var defaultValue: Anchor<CGRect>? { nil }
+  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+    value = nextValue() ?? value
   }
 }
 
 struct Deck: View {
-  @State private var p = Player()
-  private let clock = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
-
-  func stamp(_ t: Double) -> String {
-    String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
+  let p: Player
+  private var d:Discovery { p.browser }
+  @State private var options = false
+  @State private var editor:StyleEdit?
+  @State private var showWait=false
+  @State private var queue = false
+  @State private var focus = false
+  @FocusState private var typing:Bool
+  @AppStorage("lyricsVisible") private var lyrics = true
+  @AppStorage("look") private var look = Look.original
+  @Environment(\.openWindow) private var openWindow
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Namespace private var tabs
+  @Namespace private var art
+  var motion: Animation? { reduced ? nil : .smooth(duration:0.34) }
+  var seed: LikedTrack? { p.recent.first ?? p.likes.items.first { $0.source == "YouTube Music" } }
+  func select(_ source:String) {
+    // A new source may create the bar and its destination together. There
+    // is no existing small cover for matched geometry on that first frame.
+    var transaction=Transaction(animation:nil)
+    transaction.disablesAnimations=true
+    withTransaction(transaction) {
+      closeSearch()
+      queue=false
+      p.select(source)
+      d.now = p.info != nil
+    }
+  }
+  func showPlayer() {
+    closeSearch()
+    guard p.info != nil,!d.now else { return }
+    withAnimation(motion) { d.select(.player) }
+  }
+  func closeSearch() { d.showingSuggestions = false; typing = false }
+  func editLyrics() {
+    closeSearch()
+    options=false
+    if editor==nil { editor=StyleEdit(p.styles) }
+  }
+  func closeEditor(save: Bool) {
+    editor?.finish(save:save)
+    editor=nil
+  }
+  func back() {
+    if let edit=editor {
+      if !edit.cancelNaming() { closeEditor(save:false) }
+      return
+    }
+    withAnimation(motion) {
+      if typing || d.showingSuggestions { closeSearch() }
+      else if focus { focus = false }
+      else if queue && !d.now { queue = false }
+      else { d.back() }
+    }
+  }
+  func openFiles() {
+    p.openFiles()
+    if p.source == "Local" && p.info != nil { showPlayer() }
   }
 
-  @State private var library = Library()
-  @AppStorage("source") private var source = "Local"
-  @State private var showQueue = false
-  @Namespace private var tabs
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  var search:some View {
+    @Bindable var browser = d
+    return HStack(spacing:8) {
+      Image(systemName:"magnifyingglass").font(.system(size:13,weight:.medium))
+      TextField("Search music",text:$browser.query)
+        .textFieldStyle(.plain).focused($typing).accessibilityLabel("Search music")
+        .onSubmit { if !d.term.isEmpty { d.submit(); closeSearch() } }
+        .simultaneousGesture(TapGesture().onEnded { d.showingSuggestions = true; d.suggest() })
+        .onChange(of:d.query) { _,_ in
+          if typing { d.showingSuggestions = true; d.suggest() }
+        }
+        .onExitCommand { closeSearch() }
+      if !d.query.isEmpty {
+        Button("Clear search",systemImage:"xmark.circle.fill") { d.query = ""; typing = true }
+          .buttonStyle(.plain).labelStyle(.iconOnly)
+      } else if !typing { Text("⌘K").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+    }.padding(.horizontal,13).frame(height:36).crystal()
+      .overlay { Capsule().strokeBorder(.white.opacity(typing ? 0.55:0),lineWidth:1.5).allowsHitTesting(false) }
+      .animation(motion,value:typing)
+      .contentShape(Capsule()).onTapGesture { typing = true; d.showingSuggestions = true }
 
-  private var sourceBar: some View {
-    HStack(spacing: 2) {
-      ForEach(["Local", "Apple Music", "YouTube"], id: \.self) { name in
+      .overlay(alignment:.topLeading) {
+        if d.showingSuggestions { Suggestions(p:p).offset(y:46).transition(.opacity) }
+      }.zIndex(5)
+  }
+
+  func navigation(compact:Bool) -> some View {
+    HStack(spacing:2) {
+      ForEach(Destination.allCases,id:\.self) { dest in
         Button {
-          withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { source = name }
+          closeSearch()
+          withAnimation(motion) { d.select(dest) }
         } label: {
-          Text(name).font(.system(size: 13, weight: .medium))
-            .foregroundStyle(source == name ? .primary : .secondary)
-            .padding(.horizontal, 15).padding(.vertical, 7).contentShape(Capsule())
+          HStack(spacing:6) {
+            Image(systemName:dest.symbol)
+              .foregroundStyle(dest == .likes ? Color.pink : dest == .player ? Color(rgb:0xff6681) : .white)
+            if !compact { Text(dest.rawValue) }
+          }.font(.system(size:13,weight:.semibold))
+            .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
+            .padding(.vertical,9).padding(.horizontal,compact ? 13:10).contentShape(Capsule())
             .background {
-              if source == name {
-                Capsule().fill(.primary.opacity(0.12)).matchedGeometryEffect(id: "source", in: tabs)
+              if d.active == dest && (d.now || d.path.isEmpty) {
+                Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id:"tab",in:tabs)
               }
             }
-        }.buttonStyle(.plain).accessibilityAddTraits(source == name ? .isSelected : [])
+        }.buttonStyle(.plain).accessibilityLabel(dest.rawValue).help(dest.rawValue)
+          .accessibilityAddTraits(d.active == dest ? .isSelected : [])
+          .disabled(dest == .player && p.info == nil)
       }
-    }.padding(4).glassEffect()
+    }.fixedSize().padding(4).crystal()
+  }
+  var header:some View {
+    GeometryReader { geo in
+      let w = geo.size.width
+      HStack(spacing:10) {
+        Image(systemName:"waveform").font(.system(size:21,weight:.bold))
+        Text("Scarrlett").font(.system(size:21,weight:.semibold,design:.rounded)).tracking(-0.7).fixedSize()
+        search.frame(minWidth:142,idealWidth:w * 0.24,maxWidth:310).padding(.leading,6).zIndex(2)
+        Spacer(minLength:0)
+        if !focus { navigation(compact:w < 910) }
+        Spacer(minLength:0)
+        Button("Appearance and lyrics", systemImage: "slider.horizontal.3") { closeSearch(); options.toggle() }
+          .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
+          .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
+        Menu {
+          Button("Mini player",systemImage:"pip") { openWindow(id:"mini") }.keyboardShortcut("m",modifiers:[.command,.shift])
+          Button("Open audio or playlist…",systemImage:"folder",action:openFiles).keyboardShortcut("o")
+          if !p.tracks.isEmpty { Button("Export playlist…",action:p.save) }
+          Divider()
+          Button("Local files") { if p.tracks.isEmpty { openFiles() } else { select("Local") } }
+          Button("Preview") { select("Preview") }
+        } label:{ Image(systemName:"ellipsis") }
+          .menuIndicator(.hidden).fixedSize().help("More").buttonStyle(.glass).controlSize(.large)
+      }.frame(width:w,height:44)
+    }.frame(height:44).zIndex(3)
+  }
+
+  var player:some View {
+    ZStack(alignment:.topLeading) {
+      GeometryReader { geo in
+        let w = geo.size.width
+        let h = geo.size.height - (focus ? 0 : 32)
+        let side = max(100,min(w * (lyrics ? 0.36 : 0.55),h - 116))
+        HStack(spacing:w * 0.072) {
+          if w > 570 || !lyrics { Album(p:p,side:side,look:look,art:art) }
+          if lyrics { Karaoke(p:p,look:look).frame(width:w > 570 ? w * 0.475:w-12).transition(.opacity) }
+        }.frame(width:w,height:h).padding(.top,focus ? 0 : 32)
+      }
+      HStack(spacing:8) {
+        Button("Return to browsing",systemImage:"chevron.down") {
+          withAnimation(motion) { focus = false; d.back() }
+        }.buttonStyle(.glass).labelStyle(.iconOnly).help("Return to browsing (Esc)")
+        LyricsStyleButton(open:editLyrics)
+        Spacer()
+        Button(lyrics ? "Artwork" : "Lyrics",systemImage:lyrics ? "photo" : "quote.bubble") {
+          withAnimation(motion) { lyrics.toggle() }
+        }.buttonStyle(.glass).help(lyrics ? "Show album artwork" : "Show synced lyrics")
+      }.padding(3)
+    }
+  }
+
+  var pages:some View {
+    ZStack {
+      DiscoveryView(p:p,exploring:false)
+        .visiblePage(!d.now && d.tab == .home && d.path.isEmpty)
+      if d.visited.contains(.explore) {
+        DiscoveryView(p:p,exploring:true).task { await d.charts() }
+          .visiblePage(!d.now && d.tab == .explore && d.path.isEmpty)
+      }
+      if d.visited.contains(.likes) {
+        LikedSongs(p:p) { item in
+          if let item { p.revisit(item) } else { d.back() }
+        }.visiblePage(!d.now && d.tab == .likes && d.path.isEmpty)
+      }
+      ForEach(d.retainedPages) { page in
+        DetailView(p:p,page:page).visiblePage(!d.now && d.path.last?.id == page.id)
+      }
+    }
+    .overlay {
+      if d.now && p.info != nil {
+        VStack(spacing:10) {
+          player
+          if lyrics && (!p.sheet.credit.isEmpty || (p.online && p.streaming)) {
+            LyricFooter(p:p).frame(height:22)
+          }
+        }.transition(.opacity)
+      }
+    }.animation(motion,value:d.path.last?.id)
   }
 
   var body: some View {
-    VStack(spacing: 20) {
-      HStack {
-        Text("Scarrlett").font(.system(size: 24, weight: .medium, design: .serif)).italic()
-        Spacer()
-        Spacer()
+    VStack(spacing:14) {
+      header
+      HStack(spacing:18) {
+        pages.frame(maxWidth:.infinity,maxHeight:.infinity)
+        if queue && p.info != nil {
+          QueuePanel(p:p,close:{ withAnimation(motion) { queue = false } },openFiles:openFiles)
+            .transition(.move(edge:.trailing).combined(with:.opacity))
+        }
+      }
+      .overlay(alignment:.bottom) {
+        if !p.status.isEmpty && (!p.connecting || showWait) {
+          Text(p.status).font(.caption).padding(.horizontal,12).padding(.vertical,6)
+            .background(.black.opacity(0.62),in:Capsule()).allowsHitTesting(false)
+        }
+      }
+      .overlay { if d.showingSuggestions { Color.clear.contentShape(Rectangle()).onTapGesture { closeSearch() } } }
+
+      if !p.error.isEmpty {
         HStack {
-          Button("Queue", systemImage: "list.bullet") { withAnimation { showQueue.toggle() } }
-          Button("Export", systemImage: "square.and.arrow.up", action: p.save).disabled(
-            p.tracks.isEmpty)
-          Button("Open", systemImage: "plus", action: p.openFiles).keyboardShortcut("o")
-        }.labelStyle(.iconOnly).buttonStyle(.glass).opacity(source == "Local" ? 1 : 0).disabled(
-          source != "Local")
-      }.overlay { sourceBar }
-      Group {
-        if source == "Local" {
-          local
-        } else if source == "YouTube" {
-          VideoPane()
-        } else if Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") == nil {
-          Text("MusicKit setup required").foregroundStyle(.secondary)
-        } else {
-          MusicPane(library: library, state: library.player.state, queue: library.player.queue)
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .padding(28).frame(minWidth: 760, minHeight: 460)
-    .background(Backdrop().ignoresSafeArea())
-    .onChange(of: source) { old, _ in
-      if p.playing { p.toggle() }
-      if old == "Apple Music" && library.connected { library.player.pause() }
-    }.onReceive(clock) { _ in p.tick() }
-  }
-
-  var local: some View {
-    VStack(spacing: 16) {
-      HStack(spacing: 24) {
-        if showQueue {
-          VStack(alignment: .leading, spacing: 14) {
-            Text("Queue · " + String(p.tracks.count)).font(.headline)
-            ScrollView {
-              LazyVStack(alignment: .leading) {
-                ForEach(Array(p.tracks.enumerated()), id: \.offset) { i, track in
-                  Button {
-                    p.load(i)
-                  } label: {
-                    Label(
-                      track.deletingPathExtension().lastPathComponent,
-                      systemImage: i == p.index ? "waveform" : "music.note"
-                    )
-                    .lineLimit(1).padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                      .primary.opacity(i == p.index ? 0.16 : 0), in: .rect(cornerRadius: 12))
-                  }.buttonStyle(.plain)
-                }
-              }
-            }
-
-          }.padding(20).frame(width: 260).glassEffect(.regular, in: .rect(cornerRadius: 28))
-        }
-        lyrics.frame(maxWidth: .infinity, maxHeight: .infinity)
+          Text(p.error).lineLimit(2)
+          Button("Dismiss") { p.error = "" }
+        }.font(.callout)
       }
-      if !p.error.isEmpty { Text(p.error) }
-      if !p.tracks.isEmpty {
-        HStack(spacing: 18) {
-          Button("Previous", systemImage: "backward.fill") { p.load(p.index - 1) }.disabled(
-            p.index == 0)
-          Button(
-            p.playing ? "Pause" : "Play", systemImage: p.playing ? "pause.fill" : "play.fill",
-            action: p.toggle
-          )
-          .keyboardShortcut(.space, modifiers: []).disabled(p.audio == nil)
-          Button("Next", systemImage: "forward.fill") { p.load(p.index + 1) }.disabled(
-            p.index + 1 >= p.tracks.count)
-          Text(stamp(p.time))
-          Slider(
-            value: Binding(get: { p.time }, set: { p.seek($0) }),
-            in: 0...max(0.01, p.audio?.duration ?? 0)
-          )
-          .tint(.primary).disabled(p.audio == nil).accessibilityLabel("Position")
-          Text(stamp(p.audio?.duration ?? 0))
-        }.buttonStyle(.plain).labelStyle(.iconOnly).font(.title3).monospacedDigit().padding(22)
-          .glassEffect()
+      if p.info != nil {
+        PlayBar(p:p,lyrics:$lyrics,focus:$focus,queue:$queue,art:art,open:showPlayer)
+          .anchorPreference(key:PlayBarBounds.self,value:.bounds) { $0 }
       }
     }
-  }
-
-  @ViewBuilder var lyrics: some View {
-    if p.lines.isEmpty {
-      VStack(spacing: 20) {
-        if p.tracks.isEmpty {
-          Button("Open music", systemImage: "music.note", action: p.openFiles)
-            .buttonStyle(.glass).controlSize(.extraLarge)
-        } else if let track = p.tracks.indices.contains(p.index) ? p.tracks[p.index] : nil {
-          ZStack {
-            ForEach(0..<18, id: \.self) { n in
-              Ellipse().stroke(.primary.opacity(0.22), lineWidth: 0.8)
-                .frame(width: 84, height: 166).rotationEffect(.degrees(Double(n) * 10))
-            }
-          }.rotationEffect(.degrees(p.time * 4)).frame(height: 170)
-          Text(track.deletingPathExtension().lastPathComponent)
-            .font(.system(size: 32, design: .serif)).lineLimit(2)
+    .padding(.horizontal,32).padding(.top,14).padding(.bottom,28)
+    .frame(minWidth:750,minHeight:520)
+    .background(Aura(p:p,look:look,nowPlaying:d.now).overlay(Color.black.opacity(d.now || p.cover == nil ? 0:0.31).ignoresSafeArea()))
+    .foregroundStyle(.white).environment(\.colorScheme,.dark).preferredColorScheme(.dark)
+    .onAppear { if p.info == nil && p.source == "Preview" { p.select("YouTube Music") } }
+    .task(id:p.connecting ? p.selectionID:nil) {
+      showWait=false
+      if p.connecting {
+        try? await Task.sleep(for:.milliseconds(190))
+        if !Task.isCancelled { showWait=true }
+      }
+    }
+    .task { await d.discover() }
+    .task(id:seed?.uri) { await d.personalise(seed) }
+    .onChange(of:focus) { _,new in if new { showPlayer() } }
+    .onChange(of:d.now) { _,now in if !now { focus = false } }
+    .onChange(of:d.showingSuggestions) { _,showing in if !showing { typing = false } }
+    .onChange(of:p.info == nil) { if p.info == nil { d.now=false } }
+    .onChange(of:p.source) { focus = false; queue = false }
+    .background {
+      HStack {
+        Button("Focus search") {
+          focus = false
+          Task { @MainActor in
+            await Task.yield()
+            typing = true
+            d.showingSuggestions = true
+            d.suggest()
+          }
+        }.keyboardShortcut("k")
+        Button("Back",action:back).keyboardShortcut(.escape,modifiers:[])
+      }.opacity(0).accessibilityHidden(true)
+    }
+    .defaultFocus($typing,false)
+    // The modal owns the keyboard, pointer and accessibility focus. Keep
+    // the player mounted so its clock, navigation and queue aren't reset.
+    .disabled(editor != nil)
+    .allowsHitTesting(editor == nil)
+    .accessibilityHidden(editor != nil)
+    .overlayPreferenceValue(PlayBarBounds.self) { bar in
+      if let edit=editor {
+        GeometryReader { geo in
+          let layout = StylePanelLayout(size:geo.size, barTop:bar.map { geo[$0].minY },
+                                        expanded:edit.expanded)
+          StylePanel(p:p,session:edit,layout:layout,close:closeEditor)
         }
       }
-    } else {
-      let lines = p.lines
-      let active = p.active
-      GeometryReader { bounds in
-        ScrollViewReader { proxy in
-          ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
-              ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                Button(line.words.isEmpty ? "♪" : line.words) { p.seek(line.time) }
-                  .buttonStyle(.plain)
-                  .font(
-                    .system(
-                      size: min(36, max(24, bounds.size.width / 20)), weight: .medium,
-                      design: .serif)
-                  )
-                  .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                  .opacity(i == active ? 1 : 0.44).id(i)
-              }
-            }.padding(.horizontal, bounds.size.width * 0.065)
-              .padding(.vertical, max(0, bounds.size.height / 2 - 21))
-          }.scrollIndicators(.hidden)
-            .mask(
-              LinearGradient(
-                stops: [
-                  .init(color: .clear, location: 0), .init(color: .black, location: 0.18),
-                  .init(color: .black, location: 0.82), .init(color: .clear, location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-            )
-            .onChange(of: active, initial: true) { _, row in
-              if let row {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
-                  proxy.scrollTo(row, anchor: .center)
-                }
-              }
-            }
-        }
-      }.id(p.audio?.url)
     }
+    .onDisappear { if editor != nil { closeEditor(save:false) } }
+    .onExitCommand(perform:back)
   }
 }
 
-struct Backdrop: NSViewRepresentable {
-  func makeNSView(context: Context) -> NSVisualEffectView {
-    let v = NSVisualEffectView()
-    v.blendingMode = .behindWindow
-    v.material = .popover
-    v.state = .active
-    return v
+extension View {
+  func visiblePage(_ shown:Bool) -> some View {
+    opacity(shown ? 1:0).allowsHitTesting(shown).accessibilityHidden(!shown)
   }
-  func updateNSView(_ view: NSVisualEffectView, context: Context) {
-    view.window?.isOpaque = false
-    view.window?.backgroundColor = .clear
+}
+
+
+extension View {
+  func crystal() -> some View {
+    self.background(
+      LinearGradient(
+        colors: [.white.opacity(0.105), .white.opacity(0.035)], startPoint: .topLeading,
+        endPoint: .bottomTrailing), in: Capsule()
+    )
+    .glassEffect(.regular, in: Capsule())
+    .overlay(
+      Capsule().strokeBorder(
+        LinearGradient(
+          colors: [.white.opacity(0.30), .white.opacity(0.09), .white.opacity(0.19)],
+          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1
+      ).allowsHitTesting(false))
   }
 }

@@ -1,105 +1,1276 @@
-import SwiftUI
 import AVFoundation
+import SwiftUI
 import UniformTypeIdentifiers
 
-struct Line {
-    let time: Double
-    let words: String
-
-    static func parse(_ input: String) -> [Line] {
-        input.components(separatedBy: .newlines).flatMap { row -> [Line] in
-            let parts = row.components(separatedBy: "]")
-            guard let words = parts.last else { return [] }
-            return parts.dropLast().compactMap { tag in
-                let fields = tag.dropFirst().split(separator: ":")
-                guard tag.first == "[", fields.count == 2,
-                      let m = Int(fields[0]), m >= 0, let s = Double(fields[1]),
-                      (0..<60).contains(s) else { return nil }
-                return Line(time: Double(m)*60+s, words: words.trimmingCharacters(in: .whitespaces))
-            }
-        }.sorted { $0.time < $1.time }
+@MainActor @Observable final class Player {
+  let styles=StyleBook()
+  var accent=0xffbeb7
+  let likes: Likes
+  private let lyrics:LyricDepot
+  let choices:LyricChoices
+  typealias ArtRequest = @MainActor (String) async -> DecodedArt?
+  private let artwork:ArtRequest
+  typealias Resolve = @Sendable (String) async throws -> TrackStreams
+  private let resolve:Resolve
+  @ObservationIgnored var trace:((Double,String)->Void)?
+  @ObservationIgnored private var lastEvent=""
+  private func mark(_ event:String) {
+    guard let trace,event != lastEvent else { return }
+    lastEvent=event;trace(ProcessInfo.processInfo.systemUptime,event)
+  }
+  init(likes:Likes = Likes(),lyrics:LyricDepot = .shared,choices:LyricChoices=LyricChoices(),
+       resolve:@escaping Resolve = { try await MusicStreams.shared.resolve($0) },
+       artwork:@escaping ArtRequest = { await CoverStore.shared.fetch($0) }) {
+    self.choices=choices
+    self.likes = likes
+    self.lyrics = lyrics
+    self.artwork = artwork; self.resolve=resolve
+  }
+  var uri: String?
+  var source = "Preview"
+  var streaming: Bool { source == "YouTube Music" }
+  let browser = Discovery()
+  private var ranges: AudioRanges?
+  private var stream: AVQueuePlayer?
+  private var resolver: Task<Void,Never>?
+  private var alternativesForPlayback = [AudioSource]()
+  private var playlist: URL?
+  @ObservationIgnored var streamDate:()->Date = { Date() }
+  @ObservationIgnored private var events:PlaybackEvents?
+  @ObservationIgnored private var invalidation:Task<Void,Never>?
+  @ObservationIgnored private var pausedAt:Date?
+  @ObservationIgnored private var resolvingAt=ContinuousClock.now
+  @ObservationIgnored private var healthySince:ContinuousClock.Instant?
+  @ObservationIgnored private var renewals=0
+  @ObservationIgnored private var asleep=false
+  @ObservationIgnored private var onlinePath=true
+  @ObservationIgnored private var needsRefresh=false
+  @ObservationIgnored private var activeURL:URL?
+  private var failedEnd: NSObjectProtocol?
+  private var lastAdvance = ContinuousClock.now
+  private var resolvedDuration = 0.0
+  private(set) var seekNumber = 0
+  private var seeking = false
+  var connecting: Bool { streaming && (wantsPlayback || waitingForRadio) && !playing }
+  var current: LikedTrack?
+  private var history = [LikedTrack]()
+  private var ended: NSObjectProtocol?
+  private var wantsPlayback = false
+  var info: SongInfo?
+  var cover: NSImage? {
+    didSet {
+      if let cover, let info {
+        let saved = streaming && uri != nil ? likes.items.first(where:{ $0.uri == uri })?.song : nil
+        likes.cache(cover,for:saved ?? info)
+      }
     }
+  }
+  var manual = TrackQueue() { didSet { validateNext(); scheduleLyrics() } }
+  var radio = TrackQueue() { didSet { validateNext(); scheduleLyrics() } }
+  var recent = (try? JSONDecoder().decode([LikedTrack].self,from:UserDefaults.standard.data(forKey:"listens.v1") ?? Data())) ?? []
+  var cycle = [LikedTrack]()
+  var radioTask: Task<Void,Never>?
+  var radioMessage = ""
+  var waitingForRadio = false
+  var omitted = Set<String>()
+  @ObservationIgnored private(set) var prepared:PreparedTrack?
+  var preparingID:String? { prepared?.id }
+  @ObservationIgnored private var preparationTries=0
+  @ObservationIgnored private var retryAt=0.0
+  @ObservationIgnored private var retryTarget=""
+  @ObservationIgnored private var readyLogged=false
+  @ObservationIgnored private var startedAt=0.0
+  @ObservationIgnored private var immediateRequested=false
+  private var counted = false
+  private var failures = 0
+  private var lyricsVersion = UUID()
+  @ObservationIgnored private var preloads = [String:Task<Void,Never>]()
+  @ObservationIgnored private var scheduleTask:Task<Void,Never>?
+  private(set) var cacheHit = false
+  private var unshuffled = [URL]()
+  var repeatOne = false { didSet { validateNext();scheduleLyrics() } }
+  var autoplay = UserDefaults.standard.object(forKey:"smartPlay") as? Bool ?? true {
+    didSet {
+      UserDefaults.standard.set(autoplay,forKey:"smartPlay")
+      if autoplay { fillRadio() } else {
+        cancelRadio()
+        radio.replace([])
+        validateNext()
+        if !wantsPlayback { status = "" }
+      }
+    }
+  }
+  func moveLocal(_ i: Int, _ delta: Int) {
+    let j = i + delta
+    guard i > index, j > index, tracks.indices.contains(i), tracks.indices.contains(j) else {
+      return
+    }
+    if shuffle,let a=unshuffled.firstIndex(of:tracks[i]),let b=unshuffled.firstIndex(of:tracks[j]) { unshuffled.swapAt(a,b) }
+    tracks.swapAt(i, j)
+  }
+  var time = 0.0 { didSet { locate() } }
+  var playing = false { didSet { if playing != oldValue { scheduleLyrics() } } }
+  var volume = 70
+  var shuffle = false {
+    didSet {
+      guard shuffle != oldValue else { return }
+      manual.shuffled = shuffle
+      radio.shuffled = shuffle
+      if source == "Local", index+1 < tracks.count {
+        let start = index+1
+        if shuffle {
+          unshuffled = tracks
+          tracks[start...].shuffle()
+        } else if !unshuffled.isEmpty {
+          let rest = Set(tracks[start...])
+          tracks.replaceSubrange(start...,with:unshuffled.filter { rest.contains($0) })
+        }
+      }
+      validateNext()
+    }
+  }
+  var loop = false {
+    didSet {
+      repeatOne = false
+      cycle = []
+      if loop { cancelRadio() } else if streaming { fillRadio() }
+    }
+  }
+  var error = ""
+  var status = ""
+  var sheet = LyricSheet() { didSet { sheetID = UUID(); locate() } }
+  var offset = 0.0 { didSet { locate() } }
+  var tracks: [URL] = []
+  var index = 0
+  var audio: AVAudioPlayer?
+  var unison = UserDefaults.standard.bool(forKey: "unison") {
+    didSet {
+      UserDefaults.standard.set(unison, forKey: "unison")
+      scheduleLyrics()
+      if online && streaming && sheet.credit != "Imported lyrics" { lookup(reset:true) }
+    }
+  }
+  var betterLyrics = UserDefaults.standard.object(forKey:"betterLyrics") as? Bool ?? true {
+    didSet { UserDefaults.standard.set(betterLyrics,forKey:"betterLyrics");sourcesChanged() }
+  }
+  var localLyrics = UserDefaults.standard.object(forKey:"localLyrics") as? Bool ?? true {
+    didSet { UserDefaults.standard.set(localLyrics,forKey:"localLyrics");sourcesChanged() }
+  }
+  private func sourcesChanged() {
+    scheduleLyrics()
+    if streaming && sheet.credit != "Imported lyrics" {lookup(reset:true)}
+  }
+  var alternatives = [LyricSheet]()
+  private(set) var pinnedLyrics=false
+  private(set) var otherRelease:LyricSheet?
+  private(set) var findingLyrics=false
+  var sheetID = UUID()
+  var online = UserDefaults.standard.bool(forKey: "online") {
+    didSet {
+      UserDefaults.standard.set(online, forKey: "online")
+      scheduleLyrics()
+      if streaming && sheet.credit != "Imported lyrics" {lookup(reset:true)}
+    }
+  }
+  private var ticker: Task<Void, Never>?
+  func startClock() {
+    guard ticker == nil else { return }
+    events=PlaybackEvents(self)
+    ticker = Task { [weak self] in
+      while !Task.isCancelled && self != nil {
+        self?.tick()
+        try? await Task.sleep(for: .milliseconds(self?.playing == true ? 50 : (self?.connecting == true ? 20:120)))
+      }
+    }
+  }
+  private var coverTask: Task<Void, Never>?
+  private var searchTask: Task<Void, Never>?
+  private(set) var selectionID=UUID()
+  private var preview: AVAudioPlayer?
+  private var localVolume = 70
+  private var revision = 0
+  var duration: Double { resolvedDuration > 0 ? resolvedDuration : info?.duration ?? 0 }
+  var lyricTime: Double { time + offset }
+  private(set) var active:Int?
+  func locate(at time:Double?=nil) {
+    let index=lineIndex(at:time ?? lyricTime)
+    if index != active { active=index }
+  }
+  func lineIndex(at t:Double)->Int? {
+    let lines=sheet.lines
+    var lo=0, hi=lines.count
+    while lo < hi {
+      let mid = (hi+lo)/2
+      if lines[mid].time <= t { lo=mid+1 } else { hi=mid }
+    }
+    return lo == 0 ? nil:lo-1
+  }
+  var displayTime:Double {
+    guard playing, !seeking else { return lyricTime }
+    if let stream,stream.timeControlStatus != .playing || (prepared?.item != nil && stream.currentItem === prepared?.item) { return lyricTime }
+    let sample = stream?.currentTime().seconds ?? audio?.currentTime ?? time
+    return sample.isFinite ? sample+offset : lyricTime
+  }
+  private func scheduleLyrics() {
+    scheduleTask?.cancel()
+    scheduleTask = Task { [weak self] in
+      try? await Task.sleep(for:.milliseconds(180))
+      guard !Task.isCancelled, let self else { return }
+      self.updatePreloads()
+    }
+  }
+  private func updatePreloads() {
+    validateNext()
+    let candidates = upcoming.prefix(2) + (autoplay && !loop ? suggested.prefix(2) : [])
+    let next = online && onlinePath && !asleep && streaming && playing && !repeatOne ? Array(candidates.prefix(2)) : []
+    let include=unison,better=betterLyrics,local=localLyrics
+    let suffix=String(include)+String(better)+String(local)
+    let keys = Set(next.map { $0.queueID + suffix })
+    for key in preloads.keys where !keys.contains(key) { preloads.removeValue(forKey:key)?.cancel() }
+    for t in next {
+      let key = t.queueID + suffix
+      guard let id = t.uri, preloads[key] == nil else { continue }
+      preloads[key] = Task(priority:.utility) { [lyrics] in
+        guard !Task.isCancelled else { return }
+        for await _ in await lyrics.listen(t.song,id:id,unison:include,better:better,local:local) {
+          if Task.isCancelled { return }
+        }
+      }
+    }
+  }
+
+  // Home and Search may supply different durations for the very same video.
+  // Match the recording ID first, retaining older local metadata-based ratings.
+  var rating:Int {
+    guard let info else { return 0 }
+    if streaming, let uri, likes.items.contains(where:{ $0.uri == uri }) { return 1 }
+    return likes.rating(info)
+  }
+  func rate(_ value: Int) {
+    guard let info else { return }
+    let file = source == "Local" && tracks.indices.contains(index) ? tracks[index] : nil
+    if streaming, let uri, let previous = likes.items.first(where:{ $0.uri == uri }), previous.id != info.key {
+      likes.remove(previous)
+    }
+    var saved = info
+    if streaming && value == 1 && saved.duration == 0 { saved.duration = duration.rounded(.down) }
+    likes.set(saved, source: source, uri: uri, file: file, value: value, image: current?.image,
+              albumID:current?.albumID,artistID:current?.artistID)
+    if value == 1, let cover { likes.cache(cover, for: saved) }
+  }
+  func revisit(_ item: LikedTrack) {
+    browser.cancelPendingPlay()
+    if item.source == source && (streaming ? item.uri == uri && uri != nil : info?.key == item.id) {
+      if !playing && !connecting { control(.toggle) }
+      return
+    }
+    if let file = item.file {
+      guard FileManager.default.fileExists(atPath: file.path) else {
+        error = "The saved audio file has moved."
+        return
+      }
+      if !tracks.contains(file) { tracks.append(file) }
+      index = tracks.firstIndex(of: file)!
+      select("Local")
+      control(.toggle)
+    } else if item.source == "Preview" {
+      select("Preview", autoplay: true)
+    } else if item.source == "YouTube Music" {
+      playStream(item)
+    } else {
+      browser.query = item.song.title + " " + item.song.artist
+      browser.submit()
+    }
+  }
+  func select(_ name: String, autoplay: Bool = false) {
+    browser.cancelPendingPlay()
+    stopStream()
+    cancelRadio()
+    cancelPreparation()
+    radio.replace([])
+    history.removeAll()
+    audio?.pause()
+    audio = nil
+    playing = false
+    error = ""
+    status = ""
+    source = name
+    volume = localVolume
+    shuffle = false
+    loop = false
+    replace(nil)
+    if name == "Preview" {
+      replace(PreviewSong.info)
+      sheet = .init(lines: PreviewSong.lines, credit: "Instrumental preview · Original lyrics")
+      time = autoplay ? 0 : 10.1
+      if let preview {
+        audio = preview
+        seek(time)
+        if autoplay { control(.toggle) }
+      } else {
+        Task {
+          do {
+            let data = try await Task.detached { try PreviewSong.audio() }.value
+            let player = try AVAudioPlayer(data: data)
+            preview = player
+            if source == "Preview" {
+              audio = player
+              seek(time)
+              if autoplay { control(.toggle) }
+            }
+          } catch { self.error = "Could not prepare the preview." }
+        }
+      }
+    } else if name == "Local" && !tracks.isEmpty {
+      load(index, start: false)
+    }
+  }
+
+  private var recordingKey:String? { uri.map { "video." + $0 } ?? info?.key }
+  private func replace(_ song:SongInfo?,videoID:String? = nil) {
+    coverTask?.cancel()
+    searchTask?.cancel()
+    lyricsVersion = UUID()
+    pinnedLyrics=false;findingLyrics=false;otherRelease=nil
+    selectionID=UUID()
+    cover = nil
+    accent=0xffbeb7
+    time = 0
+    alternatives = []
+    uri = videoID
+    info = song
+    sheet = .init()
+    cacheHit = false
+    offset = 0
+    guard let song, let id = recordingKey else { return }
+    offset = UserDefaults.standard.object(forKey:"timing." + id) as? Double
+      ?? UserDefaults.standard.double(forKey:"timing." + song.key)
+    if source != "Preview" { lookup() }
+  }
+
+  func adjust(_ value: Double) {
+    guard let id = recordingKey else { return }
+    offset = min(15, max(-15, value))
+    UserDefaults.standard.set(offset, forKey: "timing." + id)
+  }
+
+  func search() {
+    if pinnedLyrics,let id=uri { choices.save(nil,id:id) }
+    let reset=pinnedLyrics
+    pinnedLyrics=false
+    lookup(force:true,reset:reset)
+  }
+  func rememberLyrics(_ selected:LyricSheet) {
+    guard let id=uri,let song=info,selected.valid(for:song) else {return}
+    choices.save(selected,id:id)
+    choose(selected)
+    pinnedLyrics=true
+  }
+  private func lookup(force:Bool=false,reset:Bool=false) {
+    guard let song=info, let key=recordingKey else { return }
+    searchTask?.cancel()
+    let request=UUID(), include=unison, id=uri,better=betterLyrics,local=localLyrics
+    lyricsVersion=request
+    alternatives=[]
+    pinnedLyrics=false
+    otherRelease=nil
+    findingLyrics=online && streaming
+    if reset || sheet.empty {sheet = .init(status:findingLyrics ? LyricSheet.loading : "")}
+    let files = [LyricSheet.file(key)] + (key == song.key ? [] : [LyricSheet.file(song.key)])
+    let sidecar = source == "Local" && tracks.indices.contains(index)
+      ? tracks[index].deletingPathExtension().appendingPathExtension("lrc") : nil
+    searchTask = Task {
+      defer {if request==lyricsVersion {findingLyrics=false}}
+      let imported:LyricSheet? = await Task.detached(priority:.userInitiated) {
+        for file in files + [sidecar].compactMap({$0}) {
+          guard let data=try? Data(contentsOf:file,options:.mappedIfSafe),data.count < 4_000_000,
+            let text=String(data:data,encoding:.utf8) else { continue }
+          let lines=Line.read(text)
+          if !lines.isEmpty { return LyricSheet(lines:lines,credit:file == sidecar ? "Local LRC":"Imported lyrics") }
+        }
+        return nil
+      }.value
+      guard !Task.isCancelled, request == lyricsVersion else { return }
+      if let imported { sheet=imported; return }
+      guard streaming,let id else {return}
+      if !force {
+        let selection=await Task.detached { [choices] in choices.read(id,song:song)}.value
+        guard !Task.isCancelled, request==lyricsVersion else {return}
+        if let selection {sheet=selection;pinnedLyrics=true;return}
+      }
+      guard online else {
+        if local {
+          let cached=await Task.detached {LocalLyrics.read(id:id,song:song)}.value
+          if !Task.isCancelled,request==lyricsVersion,!cached.empty {sheet=cached}
+        }
+        return
+      }
+      var target=song
+      if target.duration == 0 { target.duration=duration }
+      // Unknown durations must not yield a timed, metadata-only match.
+      // The recording-specific sources can still answer the first request.
+      for attempt in 0...2 {
+        if attempt > 0 {
+          try? await Task.sleep(for:.seconds(attempt == 1 ? 8:25))
+          guard !Task.isCancelled, request == lyricsVersion else { return }
+        }
+        for await result in await lyrics.listen(target,id:id,unison:include,force:force || attempt > 0,better:better,local:local) {
+          guard !Task.isCancelled, request == lyricsVersion, uri == id, online else { return }
+          alternatives=result.sheets
+          cacheHit=result.cached
+          let best=result.best
+          // An explicit refresh can correct timings without changing the
+          // provider or its score. Avoid bouncing between equal alternatives.
+          let correction = !result.cached && best.credit==sheet.credit && best.priority==sheet.priority
+          if sheet.empty || (!best.empty && (best.priority > sheet.priority || correction)) {
+            if best.lines != sheet.lines || best.plain != sheet.plain || best.status != sheet.status || best.credit != sheet.credit {sheet=best}
+          }
+        }
+        if sheet.status != LyricSheet.temporary { break }
+      }
+      if local,sheet.empty,sheet.status==LyricSheet.missing,!target.album.isEmpty,
+         !target.artist.isEmpty,target.duration>0 {
+        // A second catalogue ID could be a clean edit. Only offer it when
+        // title, complete credits, album and length agree. Never auto-attach.
+        let known=recent+likes.items
+        let alternate=await Self.findOtherRelease(known,id:id,song:target)
+        guard !Task.isCancelled,request==lyricsVersion,uri==id else {return}
+        otherRelease=alternate
+      }
+    }
+  }
+
+  nonisolated private static func findOtherRelease(_ known:[LikedTrack],id:String,song:SongInfo) async -> LyricSheet? {
+    var tried=Set([id])
+    func local(_ list:[LikedTrack])->LyricSheet? {
+      let norm=SongInfo.normalized
+      for record in list {
+        guard let candidate=record.uri,tried.insert(candidate).inserted,
+              record.song.titleKey==song.titleKey,record.song.edition==song.edition,
+              norm(song.artist)==norm(record.song.artist),norm(song.album)==norm(record.song.album),
+              abs(song.duration-record.song.duration)<=1 else {continue}
+        var result=LocalLyrics.read(id:candidate,song:song)
+        if !result.empty {result.approximate=true;return result}
+      }
+      return nil
+    }
+    if let hit=local(known) {return hit}
+    guard !Task.isCancelled,FileManager.default.fileExists(atPath:LocalLyrics.root.path),
+          let tracks=try? await MusicAPI.shared.get(.search(song.title+" "+song.artist,.song)).songs else {return nil}
+    return local(tracks)
+
+  }
+  func choose(_ lyrics: LyricSheet) {
+    searchTask?.cancel()
+    lyricsVersion=UUID()
+    findingLyrics=false
+    otherRelease=nil
+    sheet = lyrics
+  }
+
+  func importLyrics() {
+    guard let info else { return }
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [
+      UTType(filenameExtension: "lrc")!, UTType(filenameExtension: "ttml")!, .xml,
+    ]
+    guard panel.runModal() == .OK, let url = panel.url, self.info == info else { return }
+    guard let id=recordingKey else { return }
+    let request=selectionID
+    Task {
+      do {
+        let lines = try await Task.detached {
+          let data=try Data(contentsOf:url,options:.mappedIfSafe)
+          guard data.count < 4_000_000, let text=String(data:data,encoding:.utf8) else { throw CocoaError(.fileReadCorruptFile) }
+          let lines=Line.read(text)
+          guard !lines.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+          let file=LyricSheet.file(id)
+          try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+          try data.write(to:file,options:.atomic)
+          return lines
+        }.value
+        guard request == selectionID else { return }
+        choose(.init(lines:lines,credit:"Imported lyrics"))
+        error=""
+      } catch { if request == selectionID { self.error="Couldn’t import timed lyrics from this file." } }
+    }
+  }
+  func stop() {
+    browser.cancelPendingPlay()
+    cancelRadio()
+    cancelPreparation()
+    if streaming { disconnect(); wantsPlayback=false; cancelPreparation() } else { audio?.stop(); audio?.currentTime=0 }
+    playing=false
+    time=0
+    status=""
+  }
+
+  func control(_ action: Control) {
+    if streaming {
+      switch action {
+      case .next: nextStream()
+      case .previous:
+        if time > 3 || history.isEmpty { seek(0) }
+        else if let prior = history.popLast() {
+          if let current { manual.insert(current,first:true) }
+          playStream(prior, remember: false)
+        }
+      case .toggle:
+        browser.cancelPendingPlay()
+        if waitingForRadio && !wantsPlayback {
+          cancelRadio()
+          status = ""
+          return
+        }
+        waitingForRadio = false
+        if let current, !wantsPlayback && stream == nil && resolver == nil {
+          let position = time
+          playStream(current, remember:false)
+          if position < duration { time = position }
+        } else if wantsPlayback {
+          wantsPlayback = false
+          playing = false
+          stream?.pause()
+          pausedAt=streamDate()
+          ranges?.setPaused(true)
+          status = ""
+        } else {
+          wantsPlayback = true
+          lastAdvance = .now
+          if time >= duration && duration > 0 { seek(0) }
+          let idle=pausedAt.map{streamDate().timeIntervalSince($0)} ?? 0
+          pausedAt=nil
+          checkPreparation()
+          if stream != nil && (needsRefresh || idle>=900 || activeURL?.usable(at:streamDate())==false || stream?.currentItem?.status == .failed) {
+            renewals=0
+            renew("resume")
+            return
+          }
+          ranges?.setPaused(false)
+          status = stream == nil ? "Connecting…" : "Buffering…"
+          stream?.play()
+        }
+      case .volume(let v):
+        localVolume = v
+        volume = v
+        stream?.volume = Float(v)/100
+      case .seek(let t):
+        lastAdvance = .now
+        time = t
+        guard let stream else { return }
+        seekNumber += 1
+        let number = seekNumber
+        seeking = true
+        stream.seek(to: CMTime(seconds:t,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero) { [weak self] _ in
+          Task { @MainActor in
+            guard let self, self.seekNumber == number else { return }
+            self.seeking = false
+          }
+        }
+        prepareNext()
+      case .loop(let on): loop = on
+      case .shuffle(let on): shuffle = on
+      }
+      return
+    }
+    error = ""
+    guard let audio else { return }
+    switch action {
+    case .toggle:
+      if audio.isPlaying {
+        audio.pause()
+      } else {
+        if time >= audio.duration { seek(0) }
+        audio.volume = Float(volume) / 100
+        if !audio.play() { error = "Playback unavailable" }
+      }
+      playing = audio.isPlaying
+    case .previous:
+      if source == "Preview" || time > 3 || index == 0 { seek(0) } else { load(index - 1) }
+    case .next:
+      if source == "Preview" { seek(0) } else { advance() }
+    case .seek(let t):
+      seekNumber += 1
+      audio.currentTime = t
+      time = t
+    case .volume(let v):
+      localVolume = v
+      volume = v
+      audio.volume = Float(v) / 100
+    case .loop(let on): loop = on
+    case .shuffle(let on): shuffle = on
+    }
+  }
+  func seekLyric(_ line:Line) { seek(line.time-offset) }
+  func seek(_ t: Double) { control(.seek(max(0, min(duration, t)))) }
+  private func advance() {
+    if index + 1 < tracks.count {
+      load(index + 1)
+    } else if loop {
+      if shuffle { tracks.shuffle() }
+      load(0)
+    }
+  }
+  func tick() {
+    if streaming {
+      guard !asleep else {return}
+      guard let stream else {
+        if wantsPlayback,onlinePath,resolver != nil,resolvingAt.duration(to:.now) > .seconds(14) {recover(StreamIssue.stalled)}
+        return
+      }
+      if let item=prepared?.item,stream.currentItem === item {
+        // AVQueuePlayer may switch before the end notification is delivered.
+        if wantsPlayback && !seeking { finishStream() }
+        return
+      }
+      if !wantsPlayback {return}
+      if stream.currentItem?.status == .failed || stream.status == .failed {
+        recover(ranges?.failure ?? stream.currentItem?.error ?? StreamIssue.decoder)
+      } else if wantsPlayback {
+        let seconds = stream.currentTime().seconds
+        if stream.currentItem?.status == .readyToPlay && !readyLogged {
+          readyLogged=true;mark("ready")
+        }
+        // Keep automatic stall prevention. Only override its startup wait
+        // once the item has real contiguous buffered audio and a healthy rate.
+        if readyLogged,!immediateRequested,!counted,!seeking,
+           stream.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+           let ranges,ranges.openingReady,ranges.metadataReady,ranges.sufficientRate,
+           bufferAhead(stream) >= min(2.0,max(0.25,duration*0.5)) {
+          immediateRequested=true;stream.playImmediately(atRate:1)
+        }
+        if let item = stream.currentItem, !counted || resolvedDuration <= 0 {
+          let measured = item.duration.seconds
+          // HE-AAC can report a temporary double duration before its
+          // sample rate is known. Retain the stream duration in this case.
+          if measured.isFinite && measured > 0 && measured != resolvedDuration,
+             resolvedDuration <= 0 || abs(measured-resolvedDuration)<1 || ranges == nil {
+            let unknown=resolvedDuration <= 0
+            resolvedDuration = measured
+            if unknown { refineDuration() }
+          }
+        }
+        // A byte-range item can advance beyond its advertised end without
+        // AVFoundation posting a notification, particularly after a long seek.
+        if !seeking && resolvedDuration > 0 && seconds.isFinite && seconds >= resolvedDuration && (prepared?.item == nil || seconds > resolvedDuration+0.15) {
+          finishStream()
+          return
+        }
+        if seeking {
+          if lastAdvance.duration(to:.now) > .seconds(7) {recover(StreamIssue.stalled)}
+          return
+        }
+        if stream.timeControlStatus == .playing && seconds.isFinite && seconds > 0 && seconds != time {
+          lastAdvance = .now
+          if healthySince==nil {healthySince = .now}
+          if let since=healthySince,since.duration(to:.now) > .seconds(20) {renewals=0}
+          playing = true
+          status = ""
+          time = seconds
+          if !counted, let current {
+            mark("advancing")
+            startedAt=ProcessInfo.processInfo.systemUptime
+            counted = true
+            failures = 0
+            rememberPlay(current)
+            fillRadio()
+          }
+          prepareNext()
+        } else if lastAdvance.duration(to:.now) > .seconds(8) {
+          recover(ranges?.failure ?? StreamIssue.stalled)
+        } else if stream.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+          playing = false
+          healthySince=nil
+          mark("waiting "+(stream.reasonForWaitingToPlay?.rawValue ?? "unknown"))
+          status = "Buffering…"
+        }
+      }
+      return
+    }
+    guard playing else { return }
+    if let audio {
+      if audio.isPlaying {
+        time = audio.currentTime
+      } else {
+        playing = false
+        time = audio.duration
+        if source == "Preview" || repeatOne {
+          if loop {
+            seek(0)
+            control(.toggle)
+          }
+        } else {
+          advance()
+        }
+      }
+    }
+  }
+  func load(_ i: Int, start: Bool = true) {
+    guard tracks.indices.contains(i) else { return }
+    audio?.stop()
+    playing = false
+    audio = nil
+    index = i
+    error = ""
+    replace(nil)
+    let url = tracks[i]
+    do {
+      let file = try AVAudioPlayer(contentsOf: url)
+      audio = file
+      replace(
+        SongInfo(
+          title: url.deletingPathExtension().lastPathComponent, artist: "Local audio", album: "",
+          duration: file.duration))
+      coverTask = Task {
+        let asset = AVURLAsset(url: url)
+        if let items = try? await asset.load(.commonMetadata),
+          let artwork = items.first(where: { $0.commonKey == .commonKeyArtwork }),
+          let data = try? await artwork.load(.dataValue), !Task.isCancelled
+        {
+          if let art=await Task.detached(operation:{ DecodedArt.decode(data,limit:960) }).value,!Task.isCancelled {
+            accent=art.accent
+            cover=NSImage(cgImage:art.image,size:.zero)
+          }
+        }
+      }
+      if start { control(.toggle) }
+    } catch { self.error = "Cannot play " + url.lastPathComponent }
+  }
+  func openFiles() {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = true
+    panel.allowedContentTypes = [
+      .audio, UTType(filenameExtension: "m3u8")!, UTType(filenameExtension: "m3u")!,
+    ]
+    guard panel.runModal() == .OK else { return }
+    var items = [URL]()
+    for url in panel.urls {
+      if ["m3u", "m3u8"].contains(url.pathExtension.lowercased()) {
+        guard let list = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        for entry in list.components(separatedBy: .newlines)
+        where !entry.isEmpty && !entry.hasPrefix("#") && !entry.contains("://") {
+          let file = URL(fileURLWithPath: entry, relativeTo: url.deletingLastPathComponent())
+            .standardizedFileURL
+          if let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .audio) {
+            items.append(file)
+          }
+        }
+      } else {
+        items.append(url)
+      }
+    }
+    guard !items.isEmpty else {
+      error = "No local audio files found"
+      return
+    }
+    tracks = items
+    index = 0
+    select("Local")
+  }
+
+  func save() {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "Scarrlett.m3u8"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      try tracks.map { $0.path }.joined(separator: "\n").write(
+        to: url, atomically: true, encoding: .utf8)
+    } catch { self.error = error.localizedDescription }
+  }
 }
 
-@MainActor @Observable final class Player {
-    var tracks: [URL] = []
-    var index = 0
-    var audio: AVAudioPlayer?
-    var time = 0.0
-    var playing = false
-    var lines: [Line] = []
-    var error = ""
-    var active: Int? { lines.lastIndex { $0.time <= time } }
+struct LikedTrack: Codable, Identifiable {
+  let song: SongInfo
+  let source: String
+  let uri: String?
+  let file: URL?
+  var image: String? = nil
+  var albumID:String? = nil
+  var artistID:String? = nil
+  var id: String { song.key }
+}
 
-    func load(_ i: Int, start: Bool = true) {
-        guard tracks.indices.contains(i) else { return }
-        audio?.stop()
-        audio = nil
-        playing = false
-        index = i
-        time = 0
-        lines = []
-        error = ""
-        let url = tracks[i]
-        do {
-            audio = try AVAudioPlayer(contentsOf: url)
-            if let lrc = try? String(contentsOf: url.deletingPathExtension().appendingPathExtension("lrc"), encoding: .utf8) {
-                lines = Line.parse(lrc)
-            }
-            if start { toggle() }
-        } catch { self.error = "Cannot play " + url.lastPathComponent }
+@MainActor @Observable final class Likes {
+  private let defaults: UserDefaults
+  private(set) var items: [LikedTrack]
+  private var revision = 0
+  let directory: URL
+  func artwork(_ song: SongInfo) -> URL {
+    directory.appendingPathComponent(song.key + ".jpg")
+  }
+  func cache(_ image: NSImage, for song: SongInfo) {
+    guard rating(song) == 1, !FileManager.default.fileExists(atPath: artwork(song).path) else {
+      return
     }
+    let thumb = NSImage(size: NSSize(width: 160, height: 160))
+    thumb.lockFocus()
+    image.draw(in: NSRect(x: 0, y: 0, width: 160, height: 160))
+    thumb.unlockFocus()
+    guard let tiff = thumb.tiffRepresentation,
+      let data = NSBitmapImageRep(data: tiff)?.representation(
+        using: .jpeg, properties: [.compressionFactor: 0.85])
+    else { return }
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try data.write(to: artwork(song), options: .atomic)
+      revision += 1
+    } catch { NSLog("Could not save liked artwork") }
+  }
+  func thumbnail(_ song: SongInfo) -> NSImage? {
+    _ = revision
+    return NSImage(contentsOf: artwork(song))
+  }
+  init(
+    _ storage: UserDefaults = .standard,
+    directory: URL = URL.applicationSupportDirectory.appending(path: "Scarrlett/Covers")
+  ) {
+    self.directory = directory
+    defaults = storage
+    items =
+      (try? JSONDecoder().decode(
+        [LikedTrack].self, from: storage.data(forKey: "likedSongs.v1") ?? Data())) ?? []
+  }
+  func rating(_ song: SongInfo) -> Int {
+    _ = revision
+    return defaults.integer(forKey: "reaction." + song.key)
+  }
+  func set(_ song: SongInfo, source: String, uri: String?, file: URL?, value: Int, image: String? = nil, albumID:String? = nil, artistID:String? = nil) {
+    if value != 1 { try? FileManager.default.removeItem(at: artwork(song)) }
+    items.removeAll { $0.id == song.key }
+    if value == 1 { items.insert(.init(song: song, source: source, uri: uri, file: file, image: image, albumID:albumID, artistID:artistID), at: 0) }
+    defaults.set(try? JSONEncoder().encode(items), forKey: "likedSongs.v1")
+    defaults.set(value, forKey: "reaction." + song.key)
+    revision += 1
+  }
+  func remove(_ item: LikedTrack) {
+    set(item.song, source: item.source, uri: nil, file: nil, value: 0)
+  }
+}
 
-    func toggle() {
-        guard let audio else { return }
-        if audio.isPlaying { audio.pause() }
-        else {
-            if time >= audio.duration { seek(0) }
-            if !audio.play() { error = "Playback unavailable" }
+extension Player {
+  private func checkPreparation() {
+    guard let candidate=prepared,!candidate.usable(at:streamDate()) else {return}
+    mark("discard stale preparation")
+    cancelPreparation()
+    preparationTries=0;retryAt=0
+  }
+
+  private func reconcileHandoff() {
+    // A wake or route change can arrive in the short interval between
+    // AVQueuePlayer crossing the boundary and the next clock observation.
+    if let item=prepared?.item,stream?.currentItem === item {finishStream()}
+  }
+  func powerChanged(waking:Bool) {
+    reconcileHandoff()
+    asleep = !waking
+    guard streaming else {return}
+    cancelPreparation()
+    if !waking {
+      for task in preloads.values {task.cancel()}
+      preloads.removeAll()
+      return
+    }
+    resetConnection()
+  }
+
+  func networkChanged(available:Bool) {
+    reconcileHandoff()
+    onlinePath=available
+    guard streaming else {return}
+    cancelPreparation()
+    if available {resetConnection()}
+    else {
+      scheduleLyrics()
+      if wantsPlayback && !playing {status="Waiting for network…"}
+    }
+  }
+
+  private func resetConnection() {
+    invalidation=Task {await MusicStreams.shared.invalidate()}
+    preparationTries=0;retryAt=0
+    needsRefresh=true
+    guard !asleep,onlinePath,let id=uri else {return}
+    if sheet.empty && online {lookup(force:true)}
+    scheduleLyrics()
+    guard wantsPlayback else {return}
+    if stream?.timeControlStatus == .playing,playing,activeURL?.usable(at:streamDate()) != false {
+      lastAdvance = .now
+      return
+    }
+    mark("connection restored "+id)
+    renewals=0
+    renew("connection")
+  }
+
+  private func disconnect(keepingQueue:Bool=false) {
+    cancelPreparation()
+    revision += 1
+    seekNumber += 1
+    seeking = false
+    resolver?.cancel()
+    resolver = nil
+    if let ended { NotificationCenter.default.removeObserver(ended) }
+    if let failedEnd { NotificationCenter.default.removeObserver(failedEnd) }
+    ended = nil
+    failedEnd = nil
+    if !keepingQueue { stream?.pause();stream?.removeAllItems() }
+    stream = nil
+    ranges?.cancel()
+    ranges = nil
+    activeURL=nil;healthySince=nil
+    playing = false
+  }
+
+  private func stopStream(keepingQueue:Bool=false) {
+    disconnect(keepingQueue:keepingQueue)
+    current = nil
+    cancelPreparation()
+    alternativesForPlayback = []
+    playlist = nil
+    resolvedDuration = 0
+    renewals=0;needsRefresh=false;pausedAt=nil
+    wantsPlayback = false
+    status = ""
+  }
+
+  private func failStream(_ issue: Error) {
+    if let uri { omitted.insert(uri) }
+    let skip = wantsPlayback && failures < 3 && (nextTrack != nil || (autoplay && !loop))
+    disconnect()
+    wantsPlayback = false
+    status = ""
+    error = issue.localizedDescription
+    if skip {
+      failures += 1
+      nextStream(failed:true)
+    }
+  }
+
+  func playStream(_ track: LikedTrack, remember: Bool = true, advance:Bool = false) {
+    guard let id = track.uri, id.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil else {
+      error = "Missing recording ID. Search again."
+      return
+    }
+    if !advance { browser.cancelPendingPlay() }
+    if remember, let current, current.uri != id {
+      history.append(current)
+      if history.count > 100 { history.removeFirst() }
+    }
+    if !streaming { select("YouTube Music") }
+    mark("select "+id)
+    checkPreparation()
+    let warm=prepared.flatMap { $0.id == id && $0.request == selectionID ? $0:nil }
+    let engine=stream
+    let queued=warm?.item.flatMap { item -> AVQueuePlayer? in
+      guard let engine,engine.items().contains(where:{$0 === item}),item.status != .failed else { return nil }
+      return engine
+    }
+    if let warm {
+      prepared=nil; warm.worker?.cancel(); warm.photoTask?.cancel()
+      warm.loader?.promote()
+    }
+    if let queued,queued.currentItem !== warm?.item {
+      queued.pause()
+      queued.advanceToNextItem()
+    }
+    cancelPreparation()
+    cancelRadio()
+    if !advance {
+      failures = 0
+      radio.replace([])
+      omitted.removeAll()
+      cycle.removeAll()
+    }
+    counted = false
+    stopStream(keepingQueue:queued != nil)
+    preparationTries=0;retryAt=0
+    mark(queued != nil ? "queued":warm?.loader != nil ? "bytes reused":warm != nil ? "lookup reused":"cold")
+    manual.remove(track)
+    radio.remove(track)
+    replace(track.song,videoID:id)
+    current = track
+    error = ""
+    wantsPlayback = true
+    status = "Connecting…"
+    mark("metadata")
+    if let art=warm?.photo {
+      accent=art.accent;cover=NSImage(cgImage:art.image,size:.zero)
+    }
+    let selection=selectionID
+    let savedCover=likes.artwork(likes.items.first(where:{$0.uri == id})?.song ?? track.song)
+    coverTask = Task {
+      if cover == nil,let art=await Task.detached(operation:{
+        guard let data=try? Data(contentsOf:savedCover) else { return nil as DecodedArt? }
+        return DecodedArt.decode(data,limit:960)
+      }).value,!Task.isCancelled,uri == id,selectionID == selection {
+        accent=art.accent
+        cover=NSImage(cgImage:art.image,size:.zero)
+      }
+      for address in [track.image, "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"].compactMap({ $0 }) {
+        guard !Task.isCancelled, let url = URL(string:address), url.scheme == "https" else { return }
+        if let art=await artwork(address),!Task.isCancelled,uri == id,selectionID == selection {
+          accent=art.accent
+          cover=NSImage(cgImage:art.image,size:.zero)
+          return
         }
-        playing = audio.isPlaying
+      }
     }
 
-    func seek(_ value: Double) {
-        guard let audio else { return }
-        time = min(value, audio.duration)
-        audio.currentTime = time
+    if let warm,let data=warm.streams {
+      alternativesForPlayback=data.files;playlist=data.playlist
+      startAvailableStream(warm:warm,engine:queued)
+    } else { resolveStream(id,inherited:warm?.lookup) }
+  }
+  private func resolveStream(_ id:String,inherited:Task<TrackStreams,Error>?=nil) {
+    let version=revision
+    guard onlinePath,!asleep else {status="Waiting for network…";return}
+    resolvingAt = .now
+    mark("lookup")
+    resolver=Task {
+      do {
+        await invalidation?.value
+        try Task.checkCancellation()
+        let result:TrackStreams
+        if let inherited {
+          do {result=try await inherited.value}
+          catch {
+            try Task.checkCancellation()
+            guard version==revision,uri==id else {return}
+            mark("retry direct")
+            result=try await resolve(id)
+          }
+        } else {result=try await resolve(id)}
+        guard version==revision,uri==id,!Task.isCancelled else { return }
+        resolver=nil
+        mark("resolved")
+        needsRefresh=false
+        alternativesForPlayback=result.files
+        playlist=result.playlist
+        startAvailableStream()
+      } catch {
+        guard version==revision,!Task.isCancelled else { return }
+        resolver=nil
+        if case StreamIssue.unavailable=error { failStream(error) }
+        else { recover(error) }
+      }
     }
+  }
 
-    func tick() {
-        guard playing, let audio else { return }
-        if audio.isPlaying { time = audio.currentTime }
-        else if index+1 < tracks.count { load(index+1) }
-        else { playing = false; time = audio.duration }
+  private func renew(_ reason:String) {
+    guard let id=uri else {return}
+    mark("refresh "+reason)
+    disconnect()
+    alternativesForPlayback=[];playlist=nil
+    if wantsPlayback {status="Reconnecting…"}
+    resolveStream(id)
+  }
+
+  private func recover(_ issue:Error) {
+    mark("recovery")
+    if !onlinePath || asleep {
+      disconnect()
+      needsRefresh=true
+      status=wantsPlayback ? "Waiting for network…":""
+      return
     }
+    let expired:Bool
+    if case let StreamIssue.media(code)=issue {
+      expired=[401,403,410].contains(code)
+    } else {expired=activeURL?.usable(at:streamDate())==false}
+    let stalled:Bool
+    if case StreamIssue.stalled=issue {stalled=true} else {stalled=issue is URLError}
+    if renewals==0 && (expired || needsRefresh || stalled) {
+      renewals+=1
+      if expired || needsRefresh {invalidation=Task {await MusicStreams.shared.invalidate()}}
+      renew(expired ? "expired":"stalled")
+    } else if !expired && (!alternativesForPlayback.isEmpty || playlist != nil) {
+      disconnect()
+      if wantsPlayback {status="Reconnecting…"}
+      startAvailableStream()
+    } else if renewals==0,uri != nil {
+      renewals+=1
+      renew("source")
+    } else {failStream(issue)}
+  }
 
-    func openFiles() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.audio, UTType(filenameExtension: "m3u8")!, UTType(filenameExtension: "m3u")!]
-        guard panel.runModal() == .OK else { return }
-        var items = [URL]()
-        for url in panel.urls {
-            if ["m3u","m3u8"].contains(url.pathExtension.lowercased()) {
-                guard let list = try? String(contentsOf: url, encoding: .utf8) else { continue }
-                for entry in list.components(separatedBy: .newlines)
-                    where !entry.isEmpty && !entry.hasPrefix("#") && !entry.contains("://") {
-                    let file = URL(fileURLWithPath: entry, relativeTo: url.deletingLastPathComponent()).standardizedFileURL
-                    if let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .audio) { items.append(file) }
-                }
-            } else { items.append(url) }
-        }
-        guard !items.isEmpty else { error = "No local audio files found"; return }
-        tracks = items
-        load(0, start: false)
-    }
-
-    func save() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Scarrlett.m3u8"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+  private func startAvailableStream(warm:PreparedTrack?=nil,engine:AVQueuePlayer?=nil) {
+    let version = revision
+    if !alternativesForPlayback.isEmpty {
+      let source = alternativesForPlayback.removeFirst()
+      guard source.url.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
+      activeURL=source.url
+      if source.duration.isFinite && source.duration > 0 { resolvedDuration = source.duration }
+      mark("source "+String(source.duration)+" bytes "+String(source.length))
+      let loader=warm?.loader ?? AudioRanges(source)
+      ranges=loader
+      if loader.openingReady { mark("opening cached") }
+      loader.onFirstBytes={ [weak self] in self?.mark("first bytes") }
+      loader.onRetry={ [weak self] in self?.mark("range retry") }
+      loader.warm()
+      if let engine,let item=warm?.item,engine.currentItem === item {
+        beginStream(item,engine:engine)
+      } else { beginStream(loader.item()) }
+    } else if let master = playlist {
+      playlist = nil
+      guard master.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
+      activeURL=master
+      resolvingAt = .now
+      resolver = Task {
         do {
-            try tracks.map { $0.path }.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-        } catch { self.error = error.localizedDescription }
+          let url = try await MusicStreams.shared.audioPlaylist(master)
+          guard version == revision && !Task.isCancelled else { return }
+          resolver = nil
+          activeURL=url
+          beginStream(AVPlayerItem(url:url))
+        } catch {
+          guard version == revision && !Task.isCancelled else { return }
+          recover(error)
+        }
+      }
+    } else {
+      failStream(StreamIssue.missingAudio)
     }
+  }
+
+  private func finishStream() {
+    guard wantsPlayback, !seeking else { return }
+    let crossed=prepared?.item.map { stream?.currentItem === $0 } ?? false
+    mark(crossed ? "automatic advance":"end observed")
+    mark("boundary")
+    if !crossed { stream?.pause() }
+    playing = false
+    wantsPlayback = false
+    status = ""
+    time = duration
+    nextStream(ended:true)
+  }
+
+  private func refineDuration() {
+    guard online,!pinnedLyrics,info?.duration == 0,resolvedDuration > 0,
+          sheet.credit != "Imported lyrics",sheet.quality < 2 else { return }
+    lookup()
+  }
+
+  private func beginStream(_ item: AVPlayerItem,engine:AVQueuePlayer?=nil) {
+    refineDuration()
+    let version = revision
+    item.preferredForwardBufferDuration = 3
+    // Prefer the actual container duration. Do not truncate a song to a
+    // rounded catalogue value or to an estimated end timestamp.
+    let player=engine ?? AVQueuePlayer(items:[item])
+    player.actionAtItemEnd = .pause
+    readyLogged=false; immediateRequested=false
+    player.volume = Float(volume)/100
+    stream = player
+    let center = NotificationCenter.default
+    ended = center.addObserver(forName:AVPlayerItem.didPlayToEndTimeNotification,
+                                object:item,queue:.main) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.revision == version else { return }
+        // An end notification can lead the automatic queue switch by a
+        // run-loop turn. Allow that switch to finish without pausing it.
+        if let staged=self.prepared?.item, self.stream?.currentItem !== staged {
+          for _ in 0..<12 {
+            try? await Task.sleep(for:.milliseconds(5))
+            guard self.revision==version, self.wantsPlayback, !self.seeking else { return }
+            if self.stream?.currentItem === staged { break }
+          }
+        }
+        guard self.revision == version else { return }
+        self.finishStream()
+      }
+    }
+    failedEnd = center.addObserver(forName:AVPlayerItem.failedToPlayToEndTimeNotification,
+                                   object:item,queue:.main) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.revision == version else { return }
+        self.recover(self.ranges?.failure ?? StreamIssue.stalled)
+      }
+    }
+    lastAdvance = .now
+    if time > 0 { seek(time) }
+    if wantsPlayback {
+      status = "Buffering…"
+      if player.rate == 0 {
+        if ranges?.openingReady == true && ranges?.metadataReady == true && item.status == .readyToPlay && bufferAhead(player)>0.3 {
+          immediateRequested=true;player.playImmediately(atRate:1)
+        } else { player.play() }
+      }
+    }
+  }
+
+}
+
+extension Player {
+  private func bufferAhead(_ engine:AVPlayer)->Double {
+    let t=engine.currentTime().seconds
+    guard t.isFinite else { return 0 }
+    return engine.currentItem?.loadedTimeRanges.compactMap { value ->Double? in
+      let r=value.timeRangeValue
+      return r.start.seconds <= t+0.06 && r.end.seconds>t ? r.end.seconds-t:nil
+    }.max() ?? 0
+  }
+  private func validateNext() {
+    if repeatOne || prepared?.id != nextTrack?.uri { cancelPreparation() }
+  }
+  func cancelPreparation() {
+    guard let old=prepared else { return }
+    prepared=nil
+    if let item=old.item,let stream {
+      stream.actionAtItemEnd = .pause
+      if stream.currentItem !== item && stream.items().contains(where:{$0 === item}) { stream.remove(item) }
+    }
+    old.cancel()
+  }
+  func prepareNext() {
+    validateNext()
+    guard onlinePath,!asleep,wantsPlayback,playing,!seeking,!repeatOne,let stream,let next=nextTrack,let id=next.uri else { return }
+    let now=ProcessInfo.processInfo.systemUptime
+    let nearEnd=duration>0 && duration-time<10
+    if retryTarget != id { retryTarget=id;preparationTries=0;retryAt=0 }
+    if let candidate=prepared {
+      if !candidate.usable(at:streamDate()) {failedPreparation(candidate)}
+      return
+    }
+    guard preparationTries<3,now>=retryAt,nearEnd || (now-startedAt>=0.28 && (bufferAhead(stream)>1.25 || stream.currentItem?.isPlaybackLikelyToKeepUp == true || now-startedAt>1.5)) else { return }
+    mark("prepare "+id)
+    let candidate=PreparedTrack(id,request:selectionID,created:streamDate(),resolve:resolve)
+    prepared=candidate
+    candidate.worker=Task(priority:.utility) { [weak self,weak candidate] in
+      guard let candidate else { return }
+      do {
+        let streams=try await candidate.lookup.value
+        guard let self,self.prepared === candidate,self.selectionID==candidate.request,!Task.isCancelled else { return }
+        candidate.streams=streams
+        guard candidate.usable(at:self.streamDate()) else {self.failedPreparation(candidate);return}
+        guard let source=streams.files.first else { return }
+        let loader=AudioRanges(source,speculative:true)
+        candidate.loader=loader
+        try await loader.confirmOpening()
+        guard self.prepared === candidate,self.selectionID==candidate.request,self.nextTrack?.uri==id,!Task.isCancelled else { return }
+        self.mark("prepared bytes")
+        if let path=next.image {
+          candidate.photoTask=Task(priority:.utility) { [weak candidate] in
+            let photo=await CoverStore.shared.fetch(path,pixels:320)
+            if !Task.isCancelled { candidate?.photo=photo }
+          }
+        }
+        let item=loader.item()
+        item.preferredForwardBufferDuration=3
+        if let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
+          candidate.item=item
+          engine.actionAtItemEnd = .advance
+          engine.insert(item,after:engine.currentItem)
+          self.mark("staged")
+        }
+      } catch { self?.failedPreparation(candidate) }
+    }
+  }
+  private func failedPreparation(_ candidate:PreparedTrack) {
+    guard prepared === candidate else { return }
+    preparationTries+=1
+    retryAt=ProcessInfo.processInfo.systemUptime+Double(preparationTries)*1.5
+    mark("prepare retry")
+    cancelPreparation()
+  }
 }

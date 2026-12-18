@@ -9,14 +9,14 @@
  0000000000000000000000A3 = { isa = PBXGroup; children = (0000000000000000000000A8,0000000000000000000000A4); sourceTree = "<group>"; };
  0000000000000000000000A4 = { isa = PBXGroup; children = (0000000000000000000000A9); name = Products; sourceTree = "<group>"; };
  0000000000000000000000A5 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000A10; buildPhases = (000000000000000000000A11); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (0000000000000000000000A8); name = Scarrlett; productName = Scarrlett; productReference = 0000000000000000000000A9; productType = "com.apple.product-type.application"; };
- 0000000000000000000000A6 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = macosx; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
- 0000000000000000000000A7 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = macosx; }; };
+ 0000000000000000000000A6 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = macosx; ALWAYS_SEARCH_USER_PATHS = NO; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+ 0000000000000000000000A7 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = macosx; ALWAYS_SEARCH_USER_PATHS = NO; }; };
  0000000000000000000000A8 = { isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
  0000000000000000000000A9 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Scarrlett.app; sourceTree = BUILT_PRODUCTS_DIR; };
  000000000000000000000A10 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000A12,000000000000000000000A13); defaultConfigurationName = Release; };
  000000000000000000000A11 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
- 000000000000000000000A12 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; PRODUCT_BUNDLE_IDENTIFIER = com.sirrcartierr.scarrlett; PRODUCT_NAME = Scarrlett; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_NSAppleMusicUsageDescription = "Play songs and playlists from your Apple Music library."; CURRENT_PROJECT_VERSION = 2; MARKETING_VERSION = 0.2; CODE_SIGN_STYLE = Automatic; }; };
- 000000000000000000000A13 = { isa = XCBuildConfiguration; name = Release; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; PRODUCT_BUNDLE_IDENTIFIER = com.sirrcartierr.scarrlett; PRODUCT_NAME = Scarrlett; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_NSAppleMusicUsageDescription = "Play songs and playlists from your Apple Music library."; CURRENT_PROJECT_VERSION = 2; MARKETING_VERSION = 0.2; CODE_SIGN_STYLE = Automatic; }; };
+ 000000000000000000000A12 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; PRODUCT_BUNDLE_IDENTIFIER = com.sirrcartierr.scarrlett; PRODUCT_NAME = Scarrlett; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 17; MARKETING_VERSION = 1.1.8; CODE_SIGN_STYLE = Automatic; }; };
+ 000000000000000000000A13 = { isa = XCBuildConfiguration; name = Release; buildSettings = { MACOSX_DEPLOYMENT_TARGET = 26.0; SWIFT_VERSION = 6.0; PRODUCT_BUNDLE_IDENTIFIER = com.sirrcartierr.scarrlett; PRODUCT_NAME = Scarrlett; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 17; MARKETING_VERSION = 1.1.8; CODE_SIGN_STYLE = Automatic; }; };
  };
  rootObject = 0000000000000000000000A1;
 }

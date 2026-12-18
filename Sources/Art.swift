@@ -1,0 +1,299 @@
+import SwiftUI
+
+enum Look: String, CaseIterable {
+  case original = "Scarrlett"
+  case soft = "Apple Music"
+  case material = "Material"
+  case spicy = "Spicy"
+  case record = "Vinyl"
+  case poster = "Cover"
+}
+
+extension Color {
+  init(rgb: Int) {
+    self.init(
+      red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+      blue: Double(rgb & 255) / 255)
+  }
+}
+
+// A deterministic, resolution-independent sleeve for the instrumental preview.
+struct Dusk: View {
+  var body: some View {
+    Canvas { g, size in
+      g.scaleBy(x: size.width / 600, y: size.height / 600)
+      var seed: UInt64 = 771
+      func rand() -> Double {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1
+        return Double(seed >> 32) / 4_294_967_296
+      }
+      let bounds = CGRect(x: 0, y: 0, width: 600, height: 600)
+      let colors = [0x100307, 0x610910, 0xe14e34, 0xffb27a, 0x65121b, 0x120307].map(
+        Color.init(rgb:))
+      g.fill(
+        Path(bounds),
+        with: .linearGradient(
+          .init(colors: colors), startPoint: .zero, endPoint: .init(x: 0, y: 580)))
+      for _ in 0..<135 {
+        let r = rand() * 1.7
+        g.fill(
+          Path(ellipseIn: CGRect(x: rand() * 600, y: rand() * 185, width: r, height: r)),
+          with: .color(.white.opacity(rand() * 0.75)))
+      }
+      let sun = CGPoint(x: 345, y: 268)
+      g.fill(
+        Path(bounds),
+        with: .radialGradient(
+          .init(colors: [Color(rgb: 0xffe891), .orange.opacity(0)]), center: sun, startRadius: 16,
+          endRadius: 200))
+      g.fill(
+        Path(ellipseIn: CGRect(x: 279, y: 202, width: 132, height: 132)),
+        with: .color(Color(rgb: 0xffefc0)))
+      for i in 0..<7 {
+        let depth = Double(i)
+        var p = Path()
+        p.move(to: .init(x: 0, y: 347))
+        var rough = 0.0
+        for x in 0...600 {
+          let a = Double(x)
+          rough = rough * 0.97 + (rand() - 0.5) * 3
+          let slope = pow(abs((a - 330) / 325), 1.2)
+          let wave = 18 * sin(a / 60 + depth * 3) + 9 * cos(a / 23 - depth) + rough
+          let y = min(347, 284 + depth * 14 - slope * (84 + depth * 5) + wave)
+          p.addLine(to: .init(x: a, y: y))
+        }
+        p.addLine(to: .init(x: 600, y: 347))
+        p.closeSubpath()
+        let tint = [0xd57374, 0xb54538, 0x911931, 0x690e18, 0x4b0c13, 0x34050c, 0x170406][i]
+        g.fill(p, with: .color(Color(rgb: tint)))
+      }
+      for _ in 0..<3700 {
+        let d = rand()
+        let x = rand() * 600
+        let light = abs(x - 345) < (rand() * 45 + d * 80)
+        let rect = CGRect(
+          x: x, y: 347 + d * 253, width: rand() * (8 + 24 * d), height: 0.5 + rand() * 1.6)
+        let color = light ? Color(rgb: 0xffcc92) : (rand() < 0.5 ? .black : .white)
+        g.fill(Path(rect), with: .color(color.opacity(rand() * (light ? 0.70 : 0.15))))
+      }
+      for i in 0..<7 {
+        let x = 130 + rand() * 116
+        let y = 137 + rand() * 45
+        let w = 4 + Double(i)
+        var p = Path()
+        p.move(to: .init(x: x - w, y: y - 4))
+        p.addQuadCurve(to: .init(x: x, y: y), control: .init(x: x - 2, y: y - 4))
+        p.addQuadCurve(to: .init(x: x + w, y: y - 6), control: .init(x: x + 2, y: y - 6))
+        g.stroke(p, with: .color(.black.opacity(0.7)), lineWidth: 1.4)
+      }
+    }
+  }
+}
+
+struct Sleeve: View {
+  let p: Player
+  var body: some View {
+    if let image = p.cover {
+      Image(nsImage: image).resizable().scaledToFill()
+    } else if p.source == "Preview" {
+      Dusk()
+    } else {
+      ZStack {
+        LinearGradient(
+          colors: [Color(rgb: 0x410409), Color(rgb: 0xa51420), Color(rgb: 0x190305)],
+          startPoint: .topLeading, endPoint: .bottomTrailing)
+        Image(systemName: "music.note").resizable().scaledToFit().padding(55).foregroundStyle(
+          .white.opacity(0.65))
+      }
+    }
+  }
+}
+
+// Two independently drifting folds. Narrow mesh rows catch the light,
+// while the broad rows shade the fabric all the way to the black edges.
+struct CrimsonSilk:View {
+  var moving:Bool
+  @State private var origin=Date.now
+  var body:some View {
+    TimelineView(.animation(minimumInterval:1.0/30,paused:!moving)) { context in
+      Self.frame(at:moving ? context.date.timeIntervalSince(origin):0)
+    }.accessibilityHidden(true)
+  }
+  // Keep the grid ordered even as a highlight rolls across a moving crest.
+  // The two periods meet every 54 seconds. Dates keep tab changes phase-safe.
+  static func frame(at seconds:Double)->MeshGradient {
+    let red:[Float]=[0.78,0.57,0.505,0.56,0.69,0.76,0.688,0.49,0.33]
+    let back:[Float]=[0.49,0.375,0.312,0.35,0.48,0.55,0.48,0.275,0.16]
+    let light:[Int]=[0x510409,0x890912,0xa51420,0x720911,0x4a0409,0x51040c,0x8f0b17,0x9d111c,0x5e060d]
+    var points=Array(repeating:SIMD2<Float>(0,0),count:108)
+    var colors=Array(repeating:Color.black,count:108)
+    let phase=seconds*2 * .pi/18, deep=seconds*2 * .pi/27
+    for i in 0...8 {
+      let u=Double(i)/8, x=Float(u)
+      let a=back[i]+0.048*Float(sin(deep+4.8*u))
+      let b=red[i]+0.062*Float(sin(phase-5.6*u+0.85))+0.012*Float(cos(deep+6*u))
+      let space=max(0.055,b-a)
+      let travel=Float(sin(.pi*u))
+      let dx=0.062*travel*Float(sin(phase-2.4*u))
+      let behind=0.043*travel*Float(cos(deep+2*u))
+      let sheen=0.5+0.5*cos(phase*2-7*u)
+      let y:[Float]=[0,a*0.56,a-0.045,a,a+space*0.14,a+space*0.5,b-space*0.23,b,b+0.016,b+0.074,b+(1-b)*0.69,1]
+      let shade=[0x050304,0x090304,0x190305,i<4 ? 0x400409:0x300408,0x220305,0x0e0305,0x410409,light[i],0x740812,0x410409,0x180305,0x050304]
+      for row in 0...11 {
+        let shift=row<5 ? behind:row==5 ? (behind+dx)/2:dx
+        let index=row*9+i
+        points[index] = .init(x+shift,y[row])
+        let color=shade[row]
+        if row==7 || row==8 {
+          let r=Double(color>>16)*(0.72+sheen*0.32)
+          colors[index]=Color(red:r/255,green:Double((color>>8)&255)/255,blue:Double(color&255)/255)
+        } else { colors[index]=Color(rgb:color) }
+      }
+    }
+    return MeshGradient(width:9,height:12,points:points,colors:colors,background:Color(rgb:0x050304))
+  }
+}
+
+// A window can be occluded even while its application is in the foreground.
+private struct VisibilityProbe:NSViewRepresentable {
+  @Binding var visible:Bool
+  final class Probe:NSView {
+    var changed:((Bool)->Void)?
+    override func viewDidMoveToWindow() {
+      NotificationCenter.default.removeObserver(self)
+      if let window {
+        NotificationCenter.default.addObserver(self,selector:#selector(refresh),name:NSWindow.didChangeOcclusionStateNotification,object:window)
+      }
+      refresh()
+    }
+    @objc func refresh() {
+      let value=window?.occlusionState.contains(.visible) == true
+      DispatchQueue.main.async { [weak self] in self?.changed?(value) }
+    }
+  }
+  func makeNSView(context:Context)->Probe {
+    let v=Probe()
+    v.changed={ visible=$0 }
+    return v
+  }
+  func updateNSView(_ nsView:Probe,context:Context) {}
+}
+struct Aura: View {
+  let p: Player
+  let look: Look
+  var nowPlaying=false
+  var miniature=false
+  @AppStorage("motion") var motion=true
+  @AppStorage("brightness") var brightness=0.78
+  @Environment(\.accessibilityReduceMotion) var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) var solid
+  @Environment(\.colorSchemeContrast) var contrast
+  @State private var visible=false
+  @State private var economise=ProcessInfo.processInfo.economise
+  @State private var displayed:NSImage?
+  @State private var drift=false
+  private var animate:Bool { visible && motion && !reduceMotion && !economise && !miniature }
+  private var art:NSImage? { displayed ?? p.cover }
+  var body: some View {
+    GeometryReader { geo in
+      let w=geo.size.width, h=geo.size.height
+      ZStack {
+        Color(rgb:0x050304)
+        if art == nil {
+          CrimsonSilk(moving:animate)
+          Color.black.opacity(max(0,min(0.29,(0.78-brightness)*0.48)))
+        }
+        if let art {
+          ZStack {
+            Color(rgb:0x050304)
+            if solid || economise {
+              Color(rgb:p.accent).opacity(0.22)
+            } else {
+              Image(nsImage:art).resizable().scaledToFill()
+                .frame(width:w,height:h).clipped().scaleEffect(1.45)
+                .blur(radius:min(78,w*0.08),opaque:true).saturation(1.65)
+                .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
+              if !miniature {
+                CrimsonSilk(moving:animate).saturation(0)
+                  .blendMode(.screen).opacity(0.24).allowsHitTesting(false)
+              }
+            }
+            if look == .poster {
+              Image(nsImage:art).resizable().scaledToFill().frame(width:w*0.62,height:h).clipped()
+                .mask(LinearGradient(colors:[.black,.black,.clear],startPoint:.leading,endPoint:.trailing))
+                .frame(width:w,alignment:.leading)
+            }
+            LinearGradient(colors:[.black.opacity(0.18),.black.opacity(0.06),.black.opacity(0.48)],startPoint:.top,endPoint:.bottom)
+            Color.black.opacity(max(contrast == .increased ? 0.64:0,1-brightness))
+          }.saturation(look == .spicy ? 0.1:1)
+            .id(ObjectIdentifier(art)).transition(.opacity)
+        }
+        if nowPlaying {
+          let s=p.styles.style
+          Color.black.opacity(s.dim)
+          if s.gradient {
+            let tint=s.colours(accent:p.accent,theme:look.lyricTint,contrast:false)[1]
+            LinearGradient(colors:[tint.color.opacity(0.16),.clear,.black.opacity(0.12)],startPoint:.topLeading,endPoint:.bottomTrailing)
+          }
+        }
+      }.frame(width:w,height:h).clipped()
+        .background(VisibilityProbe(visible:$visible))
+        .animation(animate ? .easeInOut(duration:0.52):nil,value:art)
+        .onReceive(NotificationCenter.default.publisher(for:ProcessInfo.thermalStateDidChangeNotification)) { _ in economise=ProcessInfo.processInfo.economise }
+        .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in economise=ProcessInfo.processInfo.economise }
+        .task(id:p.cover) {
+          if p.cover == nil && displayed != nil && p.streaming {
+            try? await Task.sleep(for:.milliseconds(350))
+          }
+          if !Task.isCancelled { displayed=p.cover }
+        }
+        .task(id:animate && art != nil && !solid) {
+          guard animate,art != nil,!solid else { return }
+          while !Task.isCancelled {
+            withAnimation(.easeInOut(duration:9)) { drift.toggle() }
+            try? await Task.sleep(for:.seconds(9))
+          }
+        }
+    }.ignoresSafeArea()
+  }
+}
+
+struct Album: View {
+  let p: Player
+  let side: CGFloat
+  let look: Look
+  let art:Namespace.ID
+  @Environment(\.accessibilityReduceMotion) var reduce
+  var body: some View {
+    VStack(alignment: look == .material ? .center : .leading, spacing: 17) {
+      if look == .record {
+        ZStack {
+          Circle().fill(.black.gradient)
+          ForEach(0..<14, id: \.self) { i in
+            Circle().inset(by: side * (0.018 + Double(i) * 0.013)).stroke(
+              .white.opacity(0.125), lineWidth: 0.6)
+          }
+          Sleeve(p: p).frame(width: side * 0.61, height: side * 0.61).clipShape(Circle())
+            .rotationEffect(.degrees(reduce ? 0 : p.time * 9))
+          Circle().fill(.black).frame(width: side * 0.05)
+        }.frame(width: side, height: side).shadow(radius: 18, y: 12)
+      } else if look == .poster && p.cover != nil {
+        Spacer().frame(height: side)
+      } else {
+        let frame = RoundedRectangle(
+          cornerRadius: look == .material ? 4 : side * 0.055, style: .continuous)
+        Sleeve(p:p).matchedGeometryEffect(id:"cover",in:art).frame(width:side,height:side).clipShape(frame)
+          .overlay(frame.strokeBorder(.white.opacity(0.18), lineWidth: 1))
+          .shadow(color: .black.opacity(0.32), radius: 23, y: 15)
+      }
+      VStack(alignment: look == .material ? .center : .leading, spacing: 4) {
+        Text(p.info?.title ?? "").font(.system(size: 24, weight: .bold)).lineLimit(1)
+        Text(p.info?.artist ?? "").font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(
+          1)
+        if let album = p.info?.album, !album.isEmpty {
+          Text(album).font(.system(size:13,weight:.medium)).opacity(0.60).lineLimit(1)
+        }
+      }.id(p.uri ?? p.info?.key).transition(.opacity).frame(maxWidth: .infinity, alignment: look == .material ? .center : .leading)
+    }.frame(width: side).animation(reduce ? nil:.easeOut(duration:0.25),value:p.uri)
+  }
+}

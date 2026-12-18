@@ -1,173 +1,294 @@
-@preconcurrency import MusicKit
 import SwiftUI
-import WebKit
+import ImageIO
 
-@MainActor @Observable final class Library {
-  var songs: [Song] = []
-  var playlists: [Playlist] = []
-  var message = ""
-  var connected = false
-  var busy = false
-  var player: ApplicationMusicPlayer { .shared }
+// URLSession on macOS uses system proxies, while command-line launches can
+// supply an explicit HTTPS proxy through the environment.
+enum MusicNetwork {
+  static let proxy = ProcessInfo.processInfo.environment["HTTPS_PROXY"].flatMap(URL.init(string:))
+  static let session = makeSession()
+  // Give stream resolution and audio their own connections so large cover
+  // grids cannot queue ahead of the bytes needed to start playback.
+  static let playback = makeSession(audio:true)
+  static let lyrics = makeSession()
+  static let artwork = makeSession()
+  private static func makeSession(audio:Bool=false) -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    if audio {
+      config.timeoutIntervalForResource=16
+      config.waitsForConnectivity=false
+      config.networkServiceType = .responsiveAV
+    } else {config.timeoutIntervalForResource=22}
+    if let proxy, proxy.scheme == "http", let host = proxy.host, let port = proxy.port {
+      config.connectionProxyDictionary = ["HTTPSEnable":1,"HTTPSProxy":host,"HTTPSPort":port]
+    }
+    return URLSession(configuration:config)
+  }
+}
 
-  func connect() async {
-    guard !busy else { return }
-    guard Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil else {
-      message = "Apple Music needs the configured app bundle. See the setup in README."
-      return
+enum Kind: String, CaseIterable, Sendable {
+  case song = "Songs", artist = "Artists", album = "Albums", playlist = "Playlists"
+  var filter: String {
+    switch self {
+    case .song: "EgWKAQIIAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+    case .artist: "EgWKAQIgAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+    case .album: "EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"
+    case .playlist: "EgeKAQQoADgBahIQAxAEEAkQDhAKEAUQERAQEBU%3D"
     }
-    busy = true
-    defer { busy = false }
-    guard await MusicAuthorization.request() == .authorized else {
-      message = "Allow Music access in System Settings → Privacy & Security."
-      return
+  }
+}
+
+struct MusicCard: Identifiable, Sendable {
+  let id: String
+  let kind: Kind
+  let title: String
+  let subtitle: String
+  let image: String?
+  var track: LikedTrack?
+  static func recording(_ t: LikedTrack) -> Self {
+    .init(id:t.uri ?? t.id,kind:.song,title:t.song.title,subtitle:t.song.artist,image:t.image,track:t)
+  }
+  var album: Self? {
+    guard let t = track, let key = t.albumID, !t.song.album.isEmpty else { return nil }
+    return .init(id:key,kind:.album,title:t.song.album,subtitle:t.song.artist,image:t.image)
+  }
+}
+extension Array where Element == MusicCard {
+  func only(_ type:Kind) -> Self { filter { $0.kind == type } }
+  var songs:[LikedTrack] { compactMap(\.track) }
+  var unique:Self { var seen = Set<String>(); return filter { seen.insert($0.id).inserted } }
+}
+
+// Only parse playable rows and collection links in content shelves. In particular,
+// menu entries and recommendation overlays must never become queue items.
+enum MusicRows {
+  typealias Obj = [String:Any]
+  static func at(_ value:Any?, _ keys:String...) -> Any? {
+    keys.reduce(value) { ($0 as? Obj)?[$1] }
+  }
+  static func runs(_ value:Any?) -> [Obj] { at(value,"runs") as? [Obj] ?? [] }
+  static func label(_ value:Any?) -> String { runs(value).compactMap { $0["text"] as? String }.joined() }
+  static func browse(_ value:Any?) -> String? { at(value,"navigationEndpoint","browseEndpoint","browseId") as? String }
+  static func artwork(_ item:Obj) -> String? {
+    let base = item["thumbnailRenderer"] ?? item["thumbnail"]
+    let pictures = (at(base,"musicThumbnailRenderer","thumbnail","thumbnails") ?? at(base,"thumbnails")) as? [Obj]
+    guard let raw = pictures?.last?["url"] as? String else { return nil }
+    if raw.contains("googleusercontent.com"), let end = raw.lastIndex(of:"=") {
+      return String(raw[..<end]) + "=w800-h800-l90-rj"
     }
-    do {
-      let sub = try await MusicSubscription.current
-      guard sub.canPlayCatalogContent else {
-        message = "An Apple Music subscription is required."
+    return raw
+  }
+  static func row(_ item:Obj, parent:MusicCard?) -> MusicCard? {
+    let flex = (item["flexColumns"] as? [Obj] ?? []).compactMap { at($0,"musicResponsiveListItemFlexColumnRenderer","text") as? Obj }
+    let fixed = (item["fixedColumns"] as? [Obj] ?? []).map { label(at($0,"musicResponsiveListItemFixedColumnRenderer","text")) }
+    let titleField = flex.first ?? item["title"] as? Obj
+    let title = label(titleField)
+    guard !title.isEmpty else { return nil }
+    let first = runs(titleField).first
+    let details = Array(flex.dropFirst()) + [item["longBylineText"],item["subtitle"]].compactMap { $0 as? Obj }
+    let fields = details.map(label)
+    let links = details.flatMap { runs($0) }
+    let image = artwork(item)
+    if let id = browse(item) ?? browse(first) {
+      let kind:Kind
+      if id.hasPrefix("UC") { kind = .artist }
+      else if id.hasPrefix("MPRE") { kind = .album }
+      else if id.hasPrefix("VL") { kind = .playlist }
+      else { return nil }
+      return .init(id:id,kind:kind,title:title,subtitle:fields.first ?? "",image:image)
+    }
+    guard let video = (at(item,"playlistItemData","videoId") ?? item["videoId"] ?? at(first,"navigationEndpoint","watchEndpoint","videoId") ?? at(item,"navigationEndpoint","watchEndpoint","videoId")) as? String,
+          video.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil else { return nil }
+    let albumLink = links.first { browse($0)?.hasPrefix("MPRE") == true }
+    let artistLink = links.first { browse($0)?.hasPrefix("UC") == true }
+    let album = parent?.kind == .album ? parent : nil
+    let parts = (fields.first ?? "").components(separatedBy:" • ").filter { !["Song","Video",""].contains($0) }
+    let artist = parts.first ?? artistLink?["text"] as? String ?? album?.subtitle ?? parent?.title ?? ""
+    let name = album?.title ?? albumLink?["text"] as? String ?? ""
+    let times = fixed + [label(item["lengthText"])] + parts
+    let stamp = times.first { $0.wholeMatch(of:/\d{1,3}:\d\d(?::\d\d)?/) != nil } ?? ""
+    let duration = stamp.split(separator:":").reduce(0.0) { $0*60 + (Double($1) ?? 0) }
+    let info = SongInfo(title:title,artist:artist,album:name,duration:duration)
+    let track = LikedTrack(song:info,source:"YouTube Music",uri:video,file:nil,image:image ?? album?.image,
+      albumID:browse(albumLink) ?? album?.id,artistID:browse(artistLink) ?? album?.track?.artistID)
+    return .recording(track)
+  }
+
+  static func parse(_ root: Obj, parent: MusicCard? = nil, category: (String,String)->Void = { _,_ in }) -> [MusicCard] {
+    var rows = [MusicCard]()
+    var context = parent
+    func visit(_ node:Any?) {
+      if let array = node as? [Obj] { for part in array { visit(part) }; return }
+      guard let dict = node as? Obj else { return }
+      if let button = dict["musicNavigationButtonRenderer"] as? Obj,
+         let endpoint = at(button,"clickCommand","browseEndpoint") as? Obj,
+         endpoint["browseId"] as? String == "FEmusic_moods_and_genres_category",
+         let params = endpoint["params"] as? String {
+        category(label(button["buttonText"]),params)
         return
       }
-      songs = Array(try await MusicLibraryRequest<Song>().response().items)
-      playlists = Array(try await MusicLibraryRequest<Playlist>().response().items)
-      connected = true
-      message = songs.isEmpty && playlists.isEmpty ? "Your library is empty." : ""
-    } catch { message = error.localizedDescription }
-  }
-
-  func play(_ song: Song? = nil, playlist: Playlist? = nil) async {
-    do {
-      if let song { player.queue = .init(for: songs, startingAt: song) }
-      if let playlist { player.queue = [playlist] }
-      try await player.play()
-      message = ""
-    } catch { message = error.localizedDescription }
-  }
-}
-
-struct MusicPane: View {
-  let library: Library
-  @ObservedObject var state: MusicPlayer.State
-  @ObservedObject var queue: ApplicationMusicPlayer.Queue
-  @State private var filter = ""
-  var body: some View {
-    VStack(spacing: 16) {
-      if library.connected {
-        TextField("Search", text: $filter).textFieldStyle(.roundedBorder)
-        List {
-          ForEach(
-            library.playlists.filter {
-              filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
-            }
-          ) { list in
-            Button {
-              Task { await library.play(playlist: list) }
-            } label: {
-              Label(list.name, systemImage: "music.note.list")
-            }
-          }
-          ForEach(
-            library.songs.filter {
-              filter.isEmpty || ($0.title + $0.artistName).localizedCaseInsensitiveContains(filter)
-            }
-          ) { song in
-            Button(song.title + "   ·   " + song.artistName) { Task { await library.play(song) } }
-          }
-        }.scrollContentBackground(.hidden).buttonStyle(.plain)
-        if let item = queue.currentEntry {
-          HStack(spacing: 22) {
-            Text(item.title).lineLimit(1)
-            Button("Previous", systemImage: "backward.fill") {
-              Task {
-                do { try await library.player.skipToPreviousEntry() } catch {
-                  library.message = error.localizedDescription
-                }
-              }
-            }
-            if state.playbackStatus == .playing {
-              Button("Pause", systemImage: "pause.fill") { library.player.pause() }
-            } else {
-              Button("Play", systemImage: "play.fill") { Task { await library.play() } }
-            }
-            Button("Next", systemImage: "forward.fill") {
-              Task {
-                do { try await library.player.skipToNextEntry() } catch {
-                  library.message = error.localizedDescription
-                }
-              }
-            }
-          }.labelStyle(.iconOnly).buttonStyle(.plain).padding(20).glassEffect()
+      for key in ["musicResponsiveListItemRenderer","musicTwoRowItemRenderer","playlistPanelVideoRenderer"] {
+        if let value = dict[key] as? Obj {
+          if let row = row(value,parent:context) { rows.append(row) }
+          return
         }
-      } else if library.busy {
-        ProgressView()
-      } else {
-        Text("Apple Music").font(.system(size: 42, design: .serif))
-        Button("Connect") { Task { await library.connect() } }.buttonStyle(.glass)
       }
-      if !library.message.isEmpty { Text(library.message).foregroundStyle(.secondary) }
-    }.task {
-      if !library.connected && MusicAuthorization.currentStatus == .authorized {
-        await library.connect()
+      if let header = dict["musicResponsiveHeaderRenderer"] as? Obj, let p = parent, p.kind == .album {
+        let name = label(header["straplineTextOne"])
+        if !name.isEmpty { context = .init(id:p.id,kind:p.kind,title:p.title,subtitle:name,image:artwork(header) ?? p.image) }
       }
+      if let tabs = dict["tabs"] as? [Obj] { visit(tabs.first); visit(dict["secondaryContents"]); return }
+      if let primary = dict["primaryRenderer"] { visit(primary); return }
+      if parent?.kind == .album || parent?.kind == .playlist {
+        if dict["musicCarouselShelfRenderer"] != nil { return }
+      }
+      for key in ["contents","secondaryContents","items","content","tabbedRenderer","tabRenderer","tabbedSearchResultsRenderer","singleColumnBrowseResultsRenderer","twoColumnBrowseResultsRenderer","sectionListRenderer","musicShelfRenderer","musicPlaylistShelfRenderer","musicCarouselShelfRenderer","gridRenderer","singleColumnMusicWatchNextResultsRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelRenderer","playlistPanelVideoWrapperRenderer"] {
+        if let child = dict[key] { visit(child) }
+      }
+    }
+    visit(root["contents"])
+    return rows.unique
+  }
+}
+
+enum Feed: Hashable, Sendable {
+  case home, explore, category(String), chart(String), search(String,Kind), collection(String), radio(String)
+}
+actor MusicAPI {
+  static let shared = MusicAPI()
+  private var categories = [String:String]()
+  func category(_ name:String) async throws -> [MusicCard] {
+    if categories.isEmpty { _ = try await get(.explore) }
+    let aliases = ["r&b":"r&b & soul","hip-hop":"hip-hop","electronic":"dance & electronic",
+                   "indie":"indie & alternative","alternative":"indie & alternative"]
+    let key = name.lowercased()
+    guard let params = categories[aliases[key] ?? key] else { return [] }
+    return try await get(.category(params))
+  }
+  private var cache = [Feed:(Date,[MusicCard])]()
+  private var pending = [Feed:Task<[MusicCard],Error>]()
+  func get(_ feed:Feed, parent:MusicCard? = nil) async throws -> [MusicCard] {
+    try Task.checkCancellation()
+    if let (date,items) = cache[feed], Date().timeIntervalSince(date) < 600 { return items }
+    if let task = pending[feed] { return try await task.value }
+    let task = Task { try await load(feed,parent:parent) }
+    pending[feed] = task
+    defer { pending[feed] = nil }
+    let items = try await task.value
+    if !items.isEmpty {
+      if cache.count >= 64, let oldest = cache.min(by:{ $0.value.0 < $1.value.0 })?.key { cache[oldest] = nil }
+      cache[feed] = (Date(),items)
+    }
+    return items
+  }
+  private func load(_ feed:Feed, parent:MusicCard?) async throws -> [MusicCard] {
+    var method = "browse"
+    var body: [String:Any] = [:]
+    switch feed {
+    case .home: body["browseId"] = "FEmusic_home"
+    case .explore: body["browseId"] = "FEmusic_explore"
+    case .category(let params): body = ["browseId":"FEmusic_moods_and_genres_category","params":params]
+    case .chart(let region):
+      body = ["browseId":"FEmusic_charts","params":"sgYPRkVtdXNpY19leHBsb3Jl","formData":["selectedValues":[region]]]
+    case .collection(let id): body["browseId"] = id
+    case .radio(let id):
+      method = "next"
+      body = ["playlistId":"RDAMVM"+id,"params":"wAEB8gECeAE%3D","isAudioOnly":true,"enablePersistentPlaylistPanel":true,"tunerSettingValue":"AUTOMIX_SETTING_NORMAL"]
+    case .search(let query,let type):
+      method = "search"
+      body = ["query":query,"params":type.filter]
+    }
+    body["context"] = ["client":["clientName":"WEB_REMIX","clientVersion":"1.20261210.01.00","hl":"en","gl":"MY"]]
+    var request = URLRequest(url:URL(string:"https://music.youtube.com/youtubei/v1/\(method)?prettyPrint=false")!,timeoutInterval:15)
+    request.httpMethod = "POST"
+    request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject:body)
+    let (data,response) = try await MusicNetwork.session.data(for:request)
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      let root = try JSONSerialization.jsonObject(with:data) as? MusicRows.Obj else { throw URLError(.badServerResponse) }
+    if let token = MusicRows.at(root,"responseContext","visitorData") as? String {
+      await MusicStreams.shared.remember(token)
+    }
+    return MusicRows.parse(root,parent:parent) { title,params in
+      categories[title.lowercased()] = params
     }
   }
 }
 
-struct VideoPane: View {
-  @State private var link = ""
-  @State private var embed: URL?
-  @State private var invalid = false
-
-  static func playerURL(_ input: String) -> URL? {
-    guard let url = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
-      let host = url.host?.lowercased(),
-      ["youtube.com", "www.youtube.com", "music.youtube.com", "m.youtube.com", "youtu.be"].contains(
-        host)
+struct DecodedArt:Sendable {
+  let image:CGImage
+  let accent:Int
+  static func decode(_ bytes:Data,limit:Int)->Self? {
+    guard bytes.count < 24_000_000,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
+      let bitmap=CGImageSourceCreateThumbnailAtIndex(source,0,[
+        kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:limit,
+        kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary)
     else { return nil }
-    let video =
-      host == "youtu.be"
-      ? url.path.split(separator: "/").first.map(String.init)
-      : url.queryItems?.first(where: { $0.name == "v" })?.value
-    let list = url.queryItems?.first(where: { $0.name == "list" })?.value
-    let base = "https://www.youtube.com/embed/"
-    if let video, video.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil {
-      return URL(string: base + video)
+    var rgb=0xffbeb7
+    if limit >= 320, let context=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:32,
+        space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+       let data=context.data?.assumingMemoryBound(to:UInt8.self) {
+      context.interpolationQuality = .medium
+      context.draw(bitmap,in:CGRect(x:0,y:0,width:8,height:8))
+      var best=0
+      for i in stride(from:0,to:256,by:4) {
+        let r=Int(data[i]),g=Int(data[i+1]),b=Int(data[i+2])
+        let hi=max(r,g,b), lo=min(r,g,b)
+        let score=(hi-lo)*hi
+        guard score>best else { continue }
+        best=score
+        func tint(_ c:Int)->Int { 162 + (c-lo)*93/max(1,hi-lo) }
+        rgb=tint(r)<<16 | tint(g)<<8 | tint(b)
+      }
     }
-    if let list, list.wholeMatch(of: /[A-Za-z0-9_-]{2,120}/) != nil {
-      return URL(string: base + "videoseries?list=" + list)
-    }
-    return nil
-  }
-  func load() {
-    embed = Self.playerURL(link)
-    invalid = embed == nil
-  }
-  var body: some View {
-    VStack(spacing: 16) {
-      if embed == nil { Text("YouTube").font(.system(size: 42, design: .serif)) }
-      HStack {
-        TextField("Video or playlist URL", text: $link).onSubmit(load)
-        Button("Load", action: load).buttonStyle(.glass)
-      }.frame(maxWidth: 560)
-      if invalid { Text("Invalid link") }
-      if let embed { VideoFrame(url: embed).id(embed).frame(minWidth: 400, minHeight: 225) }
-    }
+    return .init(image:bitmap,accent:rgb)
   }
 }
-
-struct VideoFrame: NSViewRepresentable {
-  let url: URL
-  func makeNSView(context: Context) -> WKWebView {
-    let view = WKWebView()
-    var request = URLRequest(url: url)
-    let identifier = Bundle.main.bundleIdentifier ?? "com.sirrcartierr.scarrlett"
-    request.setValue("https://" + identifier.lowercased() + "/", forHTTPHeaderField: "Referer")
-    view.load(request)
-    return view
+@MainActor final class CoverStore {
+  static let shared = CoverStore()
+  private final class Box:NSObject {
+    let art:DecodedArt
+    init(_ art:DecodedArt) { self.art=art }
   }
-  func updateNSView(_ view: WKWebView, context: Context) {}
-  static func dismantleNSView(_ view: WKWebView, coordinator: ()) {
-    view.stopLoading()
-    view.loadHTMLString("", baseURL: nil)
+  private struct Flight {
+    let task:Task<DecodedArt?,Never>
+    var readers=Set<UUID>()
+    let token=UUID()
+  }
+  private let images=NSCache<NSString,Box>()
+  private var requests=[String:Flight]()
+  init() { images.totalCostLimit=40*1024*1024; images.countLimit=180 }
+  private func release(_ key:String,_ id:UUID) {
+    requests[key]?.readers.remove(id)
+    if requests[key]?.readers.isEmpty == true { requests.removeValue(forKey:key)?.task.cancel() }
+  }
+  func fetch(_ input:String?,pixels:Int=960) async -> DecodedArt? {
+    guard var path=input,!Task.isCancelled else { return nil }
+    if pixels <= 320 { path=path.replacingOccurrences(of:"=w800-h800",with:"=w\(pixels)-h\(pixels)") }
+    guard let url=URL(string:path),url.scheme=="https" else { return nil }
+    let key=String(pixels)+path
+    if let hit=images.object(forKey:key as NSString) { return hit.art }
+    let id=UUID()
+    if requests[key] == nil {
+      let task=Task.detached(priority:.utility) { () -> DecodedArt? in
+        guard let (data,response)=try? await MusicNetwork.artwork.data(from:url),
+          (response as? HTTPURLResponse)?.statusCode == 200,!Task.isCancelled else { return nil }
+        return DecodedArt.decode(data,limit:pixels)
+      }
+      requests[key]=Flight(task:task)
+    }
+    requests[key]?.readers.insert(id)
+    guard let flight=requests[key] else { return nil }
+    let art=await withTaskCancellationHandler {
+      await flight.task.value
+    } onCancel: { Task { @MainActor in self.release(key,id) } }
+    if requests[key]?.token == flight.token {
+      requests[key]=nil
+      if let art { images.setObject(Box(art),forKey:key as NSString,cost:art.image.bytesPerRow*art.image.height) }
+    }
+    return Task.isCancelled ? nil:art
+  }
+  func load(_ path:String?,pixels:Int=960) async -> NSImage? {
+    guard let art=await fetch(path,pixels:pixels) else { return nil }
+    return NSImage(cgImage:art.image,size:.zero)
   }
 }

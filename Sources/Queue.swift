@@ -1,0 +1,190 @@
+import Foundation
+
+extension LikedTrack {
+  var queueID: String { uri ?? file?.absoluteString ?? id }
+  var matchKey: String { SongInfo.normalized(song.bareTitle) + "|" + SongInfo.normalized(song.lead) }
+}
+
+// Keep insertion order separately from the order visible in the drawer.
+struct TrackQueue {
+  private(set) var original = [LikedTrack]()
+  private(set) var items = [LikedTrack]()
+  var shuffled = false {
+    didSet {
+      guard oldValue != shuffled else { return }
+      items = original
+      if shuffled { randomize() }
+    }
+  }
+  private mutating func randomize() {
+    items.shuffle()
+    if items.count > 1 && items.map(\.queueID) == original.map(\.queueID) { items.swapAt(0,1) }
+  }
+  mutating func replace(_ list:[LikedTrack]) {
+    var ids = Set<String>()
+    original = list.filter { ids.insert($0.queueID).inserted }
+    items = original
+    if shuffled { randomize() }
+  }
+  mutating func insert(_ track:LikedTrack, first:Bool) {
+    if first {
+      remove(track)
+      original.insert(track,at:0)
+      items.insert(track,at:0)
+    } else if !original.contains(where: { $0.queueID == track.queueID }) {
+      original.append(track)
+      items.append(track)
+    }
+  }
+  mutating func remove(_ item:LikedTrack) {
+    original.removeAll { $0.queueID == item.queueID }
+    items.removeAll { $0.queueID == item.queueID }
+  }
+  mutating func move(_ id:String, to target:String) {
+    guard let i = items.firstIndex(where: { $0.queueID == id }),
+      let j = items.firstIndex(where: { $0.queueID == target }), i != j else { return }
+    items.insert(items.remove(at:i),at:j)
+    if !shuffled { original = items }
+    else if let from=original.firstIndex(where:{$0.queueID == id}) {
+      let moved=original.remove(at:from)
+      let anchor=original.firstIndex(where:{$0.queueID == target})!
+      original.insert(moved,at:anchor + (i < j ? 1:0))
+    }
+  }
+}
+
+extension Player {
+  var upcoming:[LikedTrack] { manual.items }
+  var suggested:[LikedTrack] { radio.items }
+  var nextTrack:LikedTrack? { upcoming.first ?? (autoplay && !loop ? suggested.first : nil) }
+  func enqueue(_ item:LikedTrack, first:Bool = false) {
+    guard item.queueID != uri else { return }
+    radio.remove(item)
+    manual.insert(item,first:first)
+    if waitingForRadio { nextStream() } else { prepareNext() }
+  }
+  func removeQueued(_ item:LikedTrack) {
+    manual.remove(item)
+    radio.remove(item)
+    omitted.insert(item.queueID)
+    if preparingID == item.uri { cancelPreparation() }
+    if nextTrack == nil || suggested.count <= 1 { fillRadio() }
+  }
+  func moveQueued(_ id:String, to target:LikedTrack) {
+    if upcoming.contains(where: { $0.queueID == target.queueID }) {
+      if let song = suggested.first(where: { $0.queueID == id }) { enqueue(song) }
+      manual.move(id,to:target.queueID)
+    } else if let song = upcoming.first(where: { $0.queueID == id }) {
+      manual.remove(song)
+      radio.insert(song,first:true)
+      radio.move(id,to:target.queueID)
+    } else { radio.move(id,to:target.queueID) }
+  }
+  func clearQueue() {
+    manual.replace([])
+    radio.replace([])
+    cycle.removeAll()
+    cancelRadio()
+    cancelPreparation()
+  }
+  func playQueued(_ item:LikedTrack) {
+    browser.cancelPendingPlay()
+    playStream(item,advance:true)
+  }
+  func startCollection(_ songs:[LikedTrack], at first:LikedTrack) {
+    guard let i = songs.firstIndex(where:{ $0.queueID == first.queueID }) else { return }
+    manual.replace(Array(songs.dropFirst(i+1)).filter { $0.queueID != first.queueID })
+    playStream(first)
+  }
+  func rememberPlay(_ item:LikedTrack) {
+    recent.removeAll { $0.queueID == item.queueID }
+    recent.insert(item,at:0)
+    recent = Array(recent.prefix(100))
+    UserDefaults.standard.set(try? JSONEncoder().encode(recent),forKey:"listens.v1")
+  }
+  func cancelRadio() {
+    radioTask?.cancel()
+    radioTask = nil
+    waitingForRadio = false
+    radioMessage = ""
+  }
+  func fillRadio() {
+    guard streaming, autoplay, !loop, upcoming.count <= 1, suggested.count <= 2,
+          radioTask == nil, let id = uri, let seed = current else { return }
+    radioMessage = "Finding similar songs…"
+    radioTask = Task {
+      var results = [LikedTrack]()
+      for attempt in 0..<2 {
+        if Task.isCancelled { return }
+        if attempt > 0 { try? await Task.sleep(for:.seconds(1)) }
+        results = (try? await MusicAPI.shared.get(.radio(id)).songs) ?? []
+        if !results.isEmpty { break }
+      }
+      guard !Task.isCancelled, uri == id else { return }
+      @MainActor func candidates(_ list:[LikedTrack]) -> [LikedTrack] {
+        let excluded = [seed] + upcoming + suggested
+        var keys = Set(excluded.map(\.matchKey))
+        var ids = Set(excluded.map(\.queueID)).union(omitted)
+        let valid = list.filter {
+          ids.insert($0.queueID).inserted && keys.insert($0.matchKey).inserted && likes.rating($0.song) >= 0
+        }
+        for limit in [35,8,1,0] {
+          let played = Set(recent.prefix(limit).map(\.matchKey))
+          let fresh = valid.filter { !played.contains($0.matchKey) }
+          if !fresh.isEmpty { return fresh }
+        }
+        return []
+      }
+      if candidates(results).isEmpty {
+        let fallback = likes.items.first(where: { $0.source == "YouTube Music" && $0.uri != id })?.uri
+        if let fallback { results = (try? await MusicAPI.shared.get(.radio(fallback)).songs) ?? [] }
+        if candidates(results).isEmpty, !seed.song.lead.isEmpty {
+          results = (try? await MusicAPI.shared.get(.search(seed.song.lead,.song)).songs) ?? []
+        }
+      }
+      guard !Task.isCancelled, uri == id, autoplay, !loop else { return }
+      let additions = Array(candidates(results).prefix(10))
+      if suggested.isEmpty { radio.replace(additions) }
+      else { for item in additions { radio.insert(item,first:false) } }
+      radioTask = nil
+      radioMessage = suggested.isEmpty ? "Couldn’t find more music. Try again." : ""
+      if waitingForRadio {
+        waitingForRadio = false
+        status = ""
+        if nextTrack != nil { nextStream() } else { error = radioMessage }
+      }
+    }
+  }
+  func nextStream(ended:Bool = false, failed:Bool = false) {
+    if ended && repeatOne { restart(); return }
+    if !ended && !failed { browser.cancelPendingPlay() }
+    if loop && !failed, let current {
+      cycle.removeAll { $0.queueID == current.queueID }
+      cycle.append(current)
+      if upcoming.isEmpty {
+        if cycle.count == 1 { restart(); return }
+        manual.replace(cycle)
+        if shuffle, manual.items.first?.queueID == current.queueID, let last=manual.items.last {
+          manual.move(current.queueID,to:last.queueID)
+        }
+        cycle = []
+      }
+    }
+    if let next = nextTrack {
+      playStream(next,advance:true)
+    } else if autoplay && !loop {
+      waitingForRadio = true
+      if !playing { status = "Finding another song…" }
+      fillRadio()
+    }
+  }
+  func restart() {
+    seek(0)
+    if !playing && !connecting { control(.toggle) }
+  }
+  func cycleRepeat() {
+    if !loop { control(.loop(true)) }
+    else if !repeatOne { repeatOne = true }
+    else { control(.loop(false)) }
+  }
+}

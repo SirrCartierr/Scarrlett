@@ -1,0 +1,443 @@
+import SwiftUI
+
+struct CoverThumb:View {
+  let path:String?
+  let size:CGFloat
+  var round = false
+  @State private var image:NSImage?
+  var body:some View {
+    ZStack {
+      Color.white.opacity(0.085)
+      if let image { Image(nsImage:image).resizable().scaledToFill().transition(.opacity) }
+      else { Image(systemName:round ? "person.fill" : "music.note").foregroundStyle(.secondary) }
+    }.frame(width:size,height:size)
+      .clipShape(.rect(cornerRadius:round ? size/2 : min(13,size*0.15)))
+      .task(id:path) {
+        image = nil
+        let result = await CoverStore.shared.load(path,pixels:size <= 54 ? 112 : size <= 165 ? 320:800)
+        if !Task.isCancelled { withAnimation(.easeOut(duration:0.18)) { image = result } }
+      }
+  }
+}
+
+struct AddActions:View {
+  let p:Player
+  let track:LikedTrack
+  var body:some View {
+    Button("Play Next",systemImage:"text.insert") { p.enqueue(track,first:true) }
+    Button("Add to Queue",systemImage:"text.append") { p.enqueue(track) }
+      .disabled(p.upcoming.contains { $0.queueID == track.queueID })
+    if let id = track.artistID {
+      Button("Go to Artist",systemImage:"person") {
+        p.browser.push(.collection(.init(id:id,kind:.artist,title:track.song.lead,subtitle:"Artist",image:nil)))
+      }
+    }
+    if let album = MusicCard.recording(track).album {
+      Button("Go to Album",systemImage:"square.stack") { p.browser.push(.collection(album)) }
+    }
+  }
+}
+struct SongCell:View {
+  let p:Player
+  let card:MusicCard
+  var context = [LikedTrack]()
+  var condensed = false
+  @State private var hover = false
+  var body:some View {
+    HStack(spacing:8) {
+      Button {
+        if let t = card.track, !context.isEmpty { p.browser.play(context,at:t,player:p) }
+        else { p.browser.open(card,player:p) }
+      } label: {
+        HStack(spacing:12) {
+          CoverThumb(path:card.image,size:condensed ? 46:50)
+            .overlay {
+              if hover || p.uri == card.id {
+                Image(systemName:hover ? "play.fill":"waveform").font(.headline)
+                  .frame(width:32,height:32).background(.black.opacity(0.56),in:.circle)
+              }
+            }
+          VStack(alignment:.leading,spacing:4) {
+            Text(card.title).font(.system(size:14,weight:.semibold))
+            Text(card.subtitle).font(.system(size:12)).foregroundStyle(.secondary)
+          }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+          if !condensed, let length = card.track?.song.duration, length > 0 {
+            Text(String(format:"%d:%02d",Int(length)/60,Int(length)%60)).monospacedDigit().foregroundStyle(.secondary)
+          }
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).help("Play " + card.title)
+      if let track = card.track {
+        Menu { AddActions(p:p,track:track) } label: {
+          Image(systemName:"ellipsis").frame(width:22,height:26)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(hover ? 1:0.65).help("Song options")
+      }
+    }.padding(6).background(.white.opacity(hover ? 0.13 : 0),in:.rect(cornerRadius:12))
+      .contentShape(Rectangle()).onHover { hover = $0 }
+      .animation(.easeOut(duration:0.16),value:hover)
+      .contextMenu { if let t = card.track { AddActions(p:p,track:t) } }
+  }
+}
+
+struct CoverCard:View {
+  let p:Player
+  let card:MusicCard
+  var size:CGFloat = 152
+  @State private var hover = false
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  var body:some View {
+    Button { p.browser.open(card,player:p) } label: {
+      VStack(alignment:card.kind == .artist ? .center : .leading,spacing:4) {
+        CoverThumb(path:card.image,size:size,round:card.kind == .artist)
+          .shadow(color:.black.opacity(0.18),radius:6,y:4)
+          .scaleEffect(hover && !reduced ? 1.025 : 1).padding(.bottom,7)
+        Text(card.title).font(.system(size:14,weight:.semibold))
+        Text(card.subtitle).font(.system(size:12)).foregroundStyle(.secondary)
+      }.lineLimit(1).frame(width:size,alignment:.leading).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .overlay(alignment:.topTrailing) {
+        let loading = p.browser.playLoading == card.id
+        if hover || loading {
+          Button { p.browser.playCard(card,player:p) } label: {
+            Group {
+              if loading { ProgressView().controlSize(.small) }
+              else { Image(systemName:"play.fill").font(.system(size:16,weight:.bold)) }
+            }.frame(width:39,height:39).background(.black.opacity(0.5),in:.circle).glassEffect(.regular,in:.circle)
+          }.buttonStyle(.plain).help("Play " + card.title).accessibilityLabel("Play " + card.title)
+            .padding(.top,size-49).padding(.trailing,card.kind == .artist ? 22 : 10).transition(.opacity)
+        }
+      }
+      .onHover { hover = $0 }.animation(reduced ? nil:.easeOut(duration:0.18),value:hover)
+      .contextMenu {
+        Button("Play",systemImage:"play.fill") { p.browser.playCard(card,player:p) }
+        if let t = card.track { AddActions(p:p,track:t) }
+      }
+  }
+}
+
+struct Rail:View {
+  let p:Player
+  let shelf:Shelf
+  var rows:Bool { shelf.title == "Quick Picks" || shelf.title == "Trending Now" }
+  var body:some View {
+    VStack(alignment:.leading,spacing:10) {
+      HStack {
+        Text(shelf.title).font(.system(size:23,weight:.bold,design:.rounded))
+        Spacer()
+        if shelf.cards.count > 5 {
+          Button { p.browser.push(.all(shelf)) } label: {
+            HStack(spacing:5) { Text("See All"); Image(systemName:"chevron.right").font(.caption.bold()) }
+              .font(.callout.weight(.semibold)).padding(.horizontal,10).padding(.vertical,5)
+              .background(.white.opacity(0.09),in:.capsule)
+          }.buttonStyle(.plain)
+        }
+      }
+      ScrollView(.horizontal) {
+        if rows {
+          LazyHGrid(rows:Array(repeating:GridItem(.fixed(58)),count:min(3,shelf.cards.count)),spacing:16) {
+            ForEach(shelf.cards) { card in
+              SongCell(p:p,card:card,condensed:true).frame(width:302)
+            }
+          }.padding(.vertical,2).scrollTargetLayout()
+        } else {
+          LazyHStack(alignment:.top,spacing:19) {
+            ForEach(shelf.cards) { card in CoverCard(p:p,card:card) }
+          }.padding(.vertical,5).scrollTargetLayout()
+        }
+      }.scrollIndicators(.never).scrollTargetBehavior(.viewAligned)
+    }.padding(.horizontal,4)
+  }
+}
+struct DiscoveryView:View {
+  let p:Player
+  var exploring:Bool
+  private var d:Discovery { p.browser }
+  @State private var pinned=[Shelf]()
+  @State private var atTop=true
+  @State private var hovering=false
+  @State private var scrolling=false
+  private let genres = ["R&B","Hip-Hop","Pop","Indie","Alternative","Jazz","Electronic","Rock","K-Pop"]
+  private let moods = ["Chill","Late Night","Focus","Study","Workout","Driving","Romance","Sleep","Party"]
+  func categories(_ title:String,_ choices:[String]) -> some View {
+    VStack(alignment:.leading,spacing:10) {
+      Text(title).font(.title2.bold())
+      ScrollView(.horizontal) {
+        HStack(spacing:9) {
+          ForEach(choices,id:\.self) { name in
+            Button { d.push(.category(name)) } label: {
+              Text(name).font(.system(size:13,weight:.semibold)).padding(.horizontal,12).padding(.vertical,5)
+            }.buttonStyle(.glass)
+          }
+        }.padding(.vertical,3)
+      }.scrollIndicators(.never)
+    }.padding(.horizontal,4)
+  }
+  var body:some View {
+    let fresh = exploring ? d.exploreSections : d.homeSections(p.recent)
+    let shelves = pinned.isEmpty ? fresh:pinned
+    let locked = !atTop || hovering || scrolling || d.now || !d.path.isEmpty
+    let revision = fresh.map { [$0.title]+$0.cards.map(\.id) }
+    ScrollView {
+      LazyVStack(alignment:.leading,spacing:25) {
+        if exploring {
+          categories("Genres",genres)
+          categories("Moods & Activities",moods)
+        }
+        ForEach(shelves) { section in Rail(p:p,shelf:section) }
+        if d.loading || (exploring && d.chartLoading) {
+          ProgressView("Loading music…").frame(maxWidth:.infinity).padding(.vertical,36)
+        } else if shelves.isEmpty || (exploring && (d.malaysia.isEmpty || d.global.isEmpty)) || d.home.isEmpty || d.explore.isEmpty {
+          VStack(spacing:12) {
+            Text("Some music couldn’t load. Check your connection.")
+            Button("Try again") { Task { await d.discover(); if exploring { await d.charts() } } }.buttonStyle(.glass)
+          }.frame(maxWidth:.infinity).padding(30)
+        }
+      }.padding(.top,12).padding(.bottom,32)
+    }.scrollIndicators(.never).frame(maxWidth:.infinity,maxHeight:.infinity)
+      .onScrollGeometryChange(for:Bool.self) { $0.contentOffset.y <= 1 } action:{ _,value in atTop=value }
+      .onScrollPhaseChange { _,phase in scrolling=phase != .idle }
+      .onHover { hovering=$0 }
+      .onChange(of:revision,initial:true) {
+        if !locked || pinned.isEmpty { pinned=fresh }
+        else {
+          let existing=Set(pinned.map(\.id))
+          pinned.append(contentsOf:fresh.filter { !existing.contains($0.id) })
+        }
+      }
+      .onChange(of:locked) { if !locked { pinned=fresh } }
+  }
+}
+
+struct DetailView:View {
+  let p:Player
+  let page:Page
+  @State private var selection:Kind?
+  @State private var retry = 0
+  var collection:Bool { if case .collection = page.detail { return true }; return false }
+  var body:some View {
+    VStack(alignment:.leading,spacing:14) {
+      HStack(spacing:13) {
+        Button("Back",systemImage:"chevron.left") { p.browser.back() }.labelStyle(.iconOnly).buttonStyle(.glass)
+        if case .collection(let card) = page.detail, card.image != nil {
+          CoverThumb(path:card.image,size:58,round:card.kind == .artist)
+        }
+        Text(page.detail.title).font(.title.bold()).lineLimit(1)
+        Spacer()
+        if page.fetching { ProgressView().controlSize(.small) }
+        if collection, let songs = page.sections.first?.cards.songs, let first = songs.first {
+          Button("Play",systemImage:"play.fill") { p.browser.play(songs,at:first,player:p) }.buttonStyle(.glassProminent)
+          Button("Queue",systemImage:"text.append") { for t in songs { p.enqueue(t) } }.buttonStyle(.glass)
+        }
+      }
+      if page.sections.count > 1 {
+        ScrollView(.horizontal) {
+          HStack {
+            ForEach(page.sections) { group in
+              if let type = group.cards.first?.kind {
+                Button(group.title) { selection = type }.buttonStyle(.plain).fontWeight(.semibold)
+                  .padding(.horizontal,14).padding(.vertical,7)
+                  .background(.white.opacity((selection ?? page.sections.first?.cards.first?.kind) == type ? 0.21 : 0.06),in:.capsule)
+              }
+            }
+          }
+        }.scrollIndicators(.never)
+      }
+      if let group = page.sections.first(where:{ $0.cards.first?.kind == selection }) ?? page.sections.first {
+        ScrollView {
+          if group.cards.first?.kind == .song {
+            let list = collection ? group.cards.songs : []
+            LazyVStack(spacing:4) {
+              ForEach(group.cards) { card in SongCell(p:p,card:card,context:list) }
+            }
+          } else {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:152),spacing:18)],spacing:20) {
+              ForEach(group.cards) { card in CoverCard(p:p,card:card) }
+            }.padding(.vertical,6)
+          }
+        }.id(group.title)
+      } else if !page.fetching {
+        ContentUnavailableView(page.problem ? "Couldn’t load music" : "No results",systemImage:page.problem ? "wifi.slash":"music.note")
+      }
+      if page.problem {
+        Button("Retry missing results") { retry += 1 }.buttonStyle(.glass)
+      }
+      Spacer(minLength:0)
+    }.padding(.top,9).task(id:retry) { await page.load() }
+  }
+}
+
+struct Suggestions:View {
+  let p:Player
+  var d:Discovery { p.browser }
+  var body:some View {
+    VStack(alignment:.leading,spacing:6) {
+      if d.term.isEmpty {
+        HStack {
+          Text(d.searches.isEmpty ? "Search songs, artists, albums and playlists" : "Recent Searches").font(.headline)
+          Spacer()
+          if !d.searches.isEmpty { Button("Clear All") { d.searches = [] } }
+        }.padding(6)
+        ScrollView {
+          VStack {
+            ForEach(d.searches,id:\.self) { q in
+              HStack {
+                Button { d.query = q; d.submit() } label: {
+                  Label(q,systemImage:"clock").lineLimit(1).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }
+                Button("Remove "+q,systemImage:"xmark") { d.searches.removeAll { $0 == q } }.labelStyle(.iconOnly)
+              }.padding(6)
+            }
+          }
+        }.frame(height:CGFloat(min(6,d.searches.count))*36)
+      } else {
+        Button { d.submit() } label: {
+          HStack {
+            Label("Search for “\(d.term)”",systemImage:"magnifyingglass").font(.headline).lineLimit(1)
+            Spacer()
+            if d.suggesting { ProgressView().controlSize(.small) } else { Image(systemName:"return") }
+          }.contentShape(Rectangle()).padding(6)
+        }
+        if d.suggestionFailed { Text("Couldn’t load suggestions. Press Return to retry.").font(.callout) }
+        ForEach(d.suggestions) { card in
+          Button {
+            d.record(d.term)
+            d.showingSuggestions = false
+            d.open(card,player:p)
+          } label: {
+            HStack(spacing:10) {
+              CoverThumb(path:card.image,size:37)
+              VStack(alignment:.leading,spacing:2) {
+                Text(card.title).bold()
+                Text(card.subtitle).foregroundStyle(.secondary)
+              }.lineLimit(1)
+              Spacer()
+              Image(systemName:"play.fill").font(.callout)
+            }.contentShape(Rectangle()).padding(4)
+          }
+        }
+      }
+    }.buttonStyle(.plain).padding(12).frame(width:365).fixedSize(horizontal:false,vertical:true)
+      .background(.black.opacity(0.65),in:.rect(cornerRadius:20))
+      .glassEffect(.regular,in:.rect(cornerRadius:20)).shadow(radius:20,y:10)
+  }
+}
+
+
+struct QueuePanel:View {
+  @Bindable var p:Player
+  let close:()->Void
+  let openFiles:()->Void
+  @State private var target:String?
+  func rows(_ list:[LikedTrack]) -> some View {
+    ForEach(list,id:\.queueID) { item in
+      HStack(spacing:8) {
+        Image(systemName:"line.3.horizontal").foregroundStyle(.secondary)
+          .frame(width:16,height:40).contentShape(Rectangle()).draggable(item.queueID).help("Drag to reorder")
+        Button { p.playQueued(item) } label: {
+          HStack(spacing:9) {
+            CoverThumb(path:item.image,size:38)
+            VStack(alignment:.leading,spacing:3) {
+              Text(item.song.title).fontWeight(.medium)
+              Text(item.song.artist).font(.caption).foregroundStyle(.secondary)
+            }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+          }.contentShape(Rectangle())
+        }.help("Play now")
+        Button("Remove",systemImage:"minus.circle") { p.removeQueued(item) }
+          .labelStyle(.iconOnly).help("Remove from queue")
+      }.buttonStyle(.plain).padding(.vertical,2).contentShape(Rectangle())
+        .background(.white.opacity(target == item.queueID ? 0.16:0),in:.rect(cornerRadius:8))
+        .dropDestination(for:String.self) { items,_ in
+          guard let id = items.first, (p.upcoming+p.suggested).contains(where:{ $0.queueID == id }) else { return false }
+          p.moveQueued(id,to:item)
+          return true
+        } isTargeted:{ over in target = over ? item.queueID:nil }
+        .contextMenu {
+          Button("Play Next") { p.enqueue(item,first:true) }
+          Button("Remove") { p.removeQueued(item) }
+        }
+    }
+  }
+  var body:some View {
+    VStack(alignment:.leading,spacing:12) {
+      HStack {
+        Text("Queue").font(.title2.bold())
+        Spacer()
+        if p.streaming && (!p.upcoming.isEmpty || !p.suggested.isEmpty) {
+          Button("Clear",action:p.clearQueue).buttonStyle(.plain).foregroundStyle(.secondary)
+        }
+        Button("Close queue",systemImage:"xmark",action:close).labelStyle(.iconOnly).buttonStyle(.glass)
+      }
+      Text("Now Playing").font(.headline)
+      HStack(spacing:10) {
+        Sleeve(p:p).frame(width:46,height:46).clipShape(.rect(cornerRadius:8))
+        VStack(alignment:.leading,spacing:3) {
+          Text(p.info?.title ?? p.source).bold()
+          Text(p.info?.artist ?? "").foregroundStyle(.secondary)
+        }.lineLimit(1)
+      }
+      Divider()
+      if p.streaming {
+        Toggle("Autoplay",isOn:$p.autoplay).toggleStyle(.switch).controlSize(.small).font(.headline)
+      }
+      ScrollView {
+        LazyVStack(alignment:.leading,spacing:9) {
+          if p.streaming {
+            Text("Up Next").font(.headline)
+            if p.upcoming.isEmpty { Text("Choose Play Next or Add to Queue from a song’s menu.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
+            rows(p.upcoming)
+            if p.autoplay {
+              Divider()
+              Text("Autoplay").font(.headline)
+              if p.loop { Text("Paused while Repeat is on").foregroundStyle(.secondary) }
+              else {
+                rows(p.suggested)
+                if !p.radioMessage.isEmpty { Text(p.radioMessage).foregroundStyle(.secondary) }
+                if p.suggested.isEmpty && p.radioTask == nil {
+                  if p.upcoming.count > 1 { Text("Similar music will follow your queue.").foregroundStyle(.secondary) }
+                  else { Button("Find similar songs",action:p.fillRadio).buttonStyle(.glass) }
+                }
+              }
+            }
+            if !p.likes.items.isEmpty {
+              Divider()
+              Text("Liked Songs").font(.headline)
+              ForEach(p.likes.items.filter { $0.source == "YouTube Music" && $0.uri != p.uri }) { item in
+                Button { p.enqueue(item) } label: {
+                  HStack {
+                    SavedCover(p:p,item:item)
+                    Text(item.song.title).lineLimit(1)
+                    Spacer()
+                    Image(systemName:p.upcoming.contains(where:{ $0.uri == item.uri }) ? "checkmark":"plus.circle")
+                  }
+                }.buttonStyle(.plain).help("Add to queue")
+              }
+            }
+          } else if p.source == "Local" {
+            HStack {
+              Text("Up Next").font(.headline)
+              Spacer()
+              Button("Clear") { p.tracks = Array(p.tracks.prefix(p.index+1)) }
+            }
+            ForEach(p.tracks.indices.filter { $0 > p.index },id:\.self) { i in
+              HStack {
+                Image(systemName:"line.3.horizontal").draggable(String(i))
+                Button(p.tracks[i].deletingPathExtension().lastPathComponent) { p.load(i) }.lineLimit(2)
+                Spacer()
+                Button("Move up",systemImage:"arrow.up") { p.moveLocal(i,-1) }.labelStyle(.iconOnly).disabled(i == p.index+1)
+                Button("Remove",systemImage:"minus.circle") { p.tracks.remove(at:i) }.labelStyle(.iconOnly)
+              }.buttonStyle(.plain).dropDestination(for:String.self) { data,_ in
+                guard let value = data.first, let from = Int(value), from > p.index,p.tracks.indices.contains(from) else { return false }
+                p.tracks.insert(p.tracks.remove(at:from),at:i)
+                return true
+              }
+            }
+            Button("Open playlist…",action:openFiles).buttonStyle(.glass)
+          } else { Text("Preview has one track.") }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+      }
+    }.padding(17).frame(width:280).frame(maxHeight:.infinity,alignment:.top)
+      .background(.black.opacity(0.20),in:.rect(cornerRadius:24))
+      .glassEffect(.regular,in:.rect(cornerRadius:24))
+      .overlay { RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(0.14)).allowsHitTesting(false) }
+      .shadow(color:.black.opacity(0.13),radius:14,y:7)
+  }
+}

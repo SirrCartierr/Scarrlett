@@ -1,0 +1,273 @@
+import SwiftUI
+
+enum Destination: String, CaseIterable {
+  case home = "Home", explore = "Explore", player = "Now Playing", likes = "Liked Songs"
+  var symbol: String {
+    switch self {
+    case .home: "house.fill"
+    case .explore: "safari.fill"
+    case .player: "music.note"
+    case .likes: "heart.fill"
+    }
+  }
+}
+
+struct Shelf: Identifiable {
+  let title:String
+  var cards:[MusicCard]
+  var id:String { title }
+  init(_ title:String, _ cards:[MusicCard]) {
+    self.title = title
+    self.cards = cards.unique
+  }
+}
+enum Detail {
+  case search(String), category(String), collection(MusicCard), all(Shelf)
+  var title:String {
+    switch self {
+    case .search(let q), .category(let q): q
+    case .collection(let card):card.title
+    case .all(let shelf):shelf.title
+    }
+  }
+}
+@Observable @MainActor final class Page:Identifiable {
+  let id = UUID()
+  let detail:Detail
+  var sections = [Shelf]()
+  var fetching = true
+  var problem = false
+  init(_ detail:Detail) { self.detail = detail }
+  func load() async {
+    fetching = true
+    problem = false
+    defer { fetching = false }
+    switch detail {
+    case .all(let shelf): sections = [shelf]
+    case .collection(let card):
+      do {
+        let results = try await MusicAPI.shared.get(.collection(card.id),parent:card)
+        if Task.isCancelled { return }
+        sections = Kind.allCases.compactMap { type in
+          let list = results.only(type)
+          return list.isEmpty ? nil : Shelf(type.rawValue,list)
+        }
+      } catch { problem = true }
+    case .category(let q):
+      if let curated = try? await MusicAPI.shared.category(q), !curated.isEmpty {
+        sections = [Kind.playlist,.album,.song,.artist].compactMap { type in
+          let list = curated.only(type)
+          return list.isEmpty ? nil : Shelf(type.rawValue,list)
+        }
+      } else if !Task.isCancelled {
+        await search(q + " music", types:[.playlist,.album,.song])
+      }
+    case .search(let q):
+      await search(q, types:Kind.allCases)
+    }
+  }
+  private func search(_ q:String, types:[Kind]) async {
+      await withTaskGroup(of:(Kind,[MusicCard]?).self) { group in
+        for type in types {
+          group.addTask { (type,try? await MusicAPI.shared.get(.search(q,type))) }
+        }
+        var matches = [Kind:[MusicCard]]()
+        for await (type,hits) in group {
+          if Task.isCancelled { return }
+          guard let hits else { problem = true; continue }
+          matches[type] = hits
+          sections = types.compactMap { type in
+            guard let hits = matches[type], !hits.isEmpty else { return nil }
+            return Shelf(type.rawValue,hits)
+          }
+        }
+      }
+  }
+}
+
+@MainActor @Observable final class Discovery {
+  var tab = Destination.home
+  var now = false
+  private var paths=[Destination:[Page]]()
+  private(set) var visited:Set<Destination>=[.home]
+  var path:[Page] {
+    get { paths[tab] ?? [] }
+    set { paths[tab]=newValue }
+  }
+  var retainedPages:[Page] { Destination.allCases.flatMap { paths[$0] ?? [] } }
+  var query = ""
+  var showingSuggestions = false
+  var suggestions = [MusicCard]()
+  var suggesting = false
+  var suggestionFailed = false
+  var searches = UserDefaults.standard.stringArray(forKey:"recentSearches.v1") ?? [] {
+    didSet { UserDefaults.standard.set(searches,forKey:"recentSearches.v1") }
+  }
+  var home = [MusicCard]()
+  var explore = [MusicCard]()
+  var global = [MusicCard]()
+  var malaysia = [MusicCard]()
+  var personal = [MusicCard]()
+  var artist = [MusicCard]()
+  var loading = false
+  var chartLoading = false
+  var playbackRequest:Task<Void,Never>?
+  var playLoading:String?
+  private var suggestTask:Task<Void,Never>?
+  var active:Destination { now ? .player : tab }
+  var term:String { query.trimmingCharacters(in:.whitespacesAndNewlines) }
+
+  func select(_ value: Destination) {
+    showingSuggestions = false
+    if value == .player { now = true; return }
+    if tab == value && !now { path.removeAll() }
+    now = false
+    if !visited.contains(value) { visited.insert(value) }
+    tab = value
+  }
+  func push(_ detail: Detail) {
+    showingSuggestions = false
+    now = false
+    path.append(Page(detail))
+  }
+  func back() {
+    if showingSuggestions { showingSuggestions = false }
+    else if now { now = false }
+    else if let last = path.popLast() {
+      if case .search = last.detail, let previous = path.last, case .search(let q) = previous.detail { query = q }
+    } else { tab = .home }
+  }
+  func record(_ q:String) {
+    searches.removeAll { $0.localizedCaseInsensitiveCompare(q) == .orderedSame }
+    searches = [q] + searches.prefix(14)
+  }
+  func submit() {
+    let q = term
+    guard !q.isEmpty else { return }
+    record(q)
+    suggestTask?.cancel()
+    push(.search(q))
+  }
+  func suggest() {
+    suggestTask?.cancel()
+    let text = term
+    suggestions = []
+    suggesting = !text.isEmpty
+    suggestionFailed = false
+    guard suggesting else { return }
+    suggestTask = Task {
+      try? await Task.sleep(for:.milliseconds(300))
+      guard !Task.isCancelled else { return }
+      do {
+        let hits = try await MusicAPI.shared.get(.search(text,.song))
+        guard !Task.isCancelled, term == text else { return }
+        suggestions = Array(hits.prefix(5))
+      } catch {
+        if Task.isCancelled { return }
+        suggestionFailed = true
+      }
+      suggesting = false
+    }
+  }
+  func discover() async {
+    guard !loading else { return }
+    loading = true
+    defer { loading = false }
+    await withTaskGroup(of:(Feed,[MusicCard]).self) { group in
+      for feed in [Feed.home,.explore] {
+        group.addTask { (feed,(try? await MusicAPI.shared.get(feed)) ?? []) }
+      }
+      for await (feed,cards) in group where !cards.isEmpty {
+        if feed == .home { home = cards } else { explore = cards }
+      }
+    }
+  }
+  func charts() async {
+    guard !chartLoading else { return }
+    chartLoading = true
+    defer { chartLoading = false }
+    async let my = MusicAPI.shared.get(.chart("MY"))
+    async let world = MusicAPI.shared.get(.chart("ZZ"))
+    if let next=try? await my,!next.isEmpty { malaysia=next }
+    if let next=try? await world,!next.isEmpty { global=next }
+  }
+  func personalise(_ seed:LikedTrack?) async {
+    guard let seed, let id = seed.uri else { personal = []; artist = []; return }
+    try? await Task.sleep(for:.milliseconds(900))
+    guard !Task.isCancelled else { return }
+    async let mix = MusicAPI.shared.get(.radio(id))
+    var related = [MusicCard]()
+    if let artistID = seed.artistID {
+      related = (try? await MusicAPI.shared.get(.collection(artistID))) ?? []
+    }
+    let fresh = (try? await mix) ?? []
+    guard !Task.isCancelled else { return }
+    if !fresh.isEmpty { personal = fresh.filter { $0.id != id } }
+    if !related.isEmpty { artist = related }
+  }
+  func homeSections(_ recent:[LikedTrack]) -> [Shelf] {
+    let history = recent.prefix(24).map(MusicCard.recording)
+    let prior = Set(history.map(\.id))
+    let familiar = history + history.compactMap(\.album)
+    let fresh = personal.filter { !prior.contains($0.id) }
+    let picks = home.only(.song)
+    let releases = explore.only(.album)
+    let albums = fresh.compactMap(\.album) + artist.only(.album) + picks.compactMap(\.album)
+    let more = (home.only(.playlist) + artist.only(.playlist)).unique
+    let discovery = fresh.isEmpty ? Array(explore.only(.song).dropFirst(20)) : Array(fresh.dropFirst(22))
+    let instant = (Array(fresh.prefix(4)) + picks + Array(explore.only(.song).prefix(6))).unique
+    return [
+      Shelf("Quick Picks",Array(instant.prefix(18))),
+      Shelf("Listen Again",familiar),
+      Shelf("Made for You",Array(fresh.dropFirst(4).prefix(18))),
+      Shelf("Recommended Albums",albums.isEmpty ? releases : albums),
+      Shelf("Discover New Music",Array(discovery.prefix(18))),
+      Shelf("Trending Now",explore.only(.song)),
+      Shelf("New Releases",releases),
+      Shelf("Similar Artists",artist.only(.artist)),
+      Shelf("Recommended Playlists",more)
+    ].filter { !$0.cards.isEmpty }
+  }
+  var exploreSections:[Shelf] {
+    let releases = explore.only(.album)
+    let trending = explore.only(.song)
+    return [
+      Shelf("Trending Now",trending),
+      Shelf("Malaysian Charts",malaysia.only(.playlist)),
+      Shelf("Global Charts",global.only(.playlist)),
+      Shelf("New Releases",releases),
+      Shelf("Trending Artists",malaysia.only(.artist)+global.only(.artist)),
+      Shelf("Popular Albums",trending.compactMap(\.album)),
+      Shelf("Featured Playlists",home.only(.playlist)),
+      Shelf("Discover New Music",Array(home.only(.song).reversed()))
+    ].filter { !$0.cards.isEmpty }
+  }
+  func open(_ card:MusicCard, player:Player) {
+    if let t = card.track { play([t],at:t,player:player) }
+    else { push(.collection(card)) }
+  }
+  func cancelPendingPlay() {
+    playbackRequest?.cancel()
+    playbackRequest = nil
+    playLoading = nil
+  }
+  func play(_ songs:[LikedTrack],at first:LikedTrack,player:Player) {
+    cancelPendingPlay()
+    if songs.count == 1 { player.revisit(first) }
+    else { player.startCollection(songs,at:first) }
+  }
+  func playCard(_ card:MusicCard, player:Player) {
+    if card.track != nil { open(card,player:player); return }
+    playbackRequest?.cancel()
+    playLoading = card.id
+    playbackRequest = Task {
+      let songs = try? await MusicAPI.shared.get(.collection(card.id),parent:card).songs
+      guard !Task.isCancelled, playLoading == card.id else { return }
+      playLoading = nil
+      playbackRequest = nil
+      if let songs, let first = songs.first { player.startCollection(songs,at:first) }
+      else { player.error = "No playable songs found in \(card.title)." }
+    }
+  }
+}
+
