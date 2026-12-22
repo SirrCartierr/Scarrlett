@@ -11,7 +11,7 @@ Use isolated test profiles and synthetic music metadata. Never use a listener’
 - `Tests/SyncIsolation.sql` runs inside a rollback-only test transaction. Verify that guest access and direct table access are denied, retries stay idempotent, stale revisions conflict and the two test identities see independent records.
 - `bash Scripts/release.sh --check` verifies the optional Sparkle build and linkage. For a release, also perform the signed upgrade test in [Releasing](../Docs/Releasing.md).
 
-Build 18 passed the local library, rendering, regression and queue checks. The five transport widths and twelve scene captures matched the same frozen 1.1.8 fixtures at the pixel level. The four lyric boundary probes had zero unexpected changes. The new icon and menu actions are intentional differences. On the dedicated database the isolation test and the 251-record paging and replay check passed. A Swift-encoded nine-record library went through the real sync RPC inside a rolled-back transaction and restored into a clean profile. The Swift client also confirmed Google availability. The initial authorization redirect went to Google with the registered callback and only email and profile scopes. The release archive was extracted and verified with codesign. The optional updater compiled and linked. Google consent, real two-Mac restore, signed installation, notarisation and upgrade from an installed previous version still need live verification.
+Build 18 passed the local library, rendering, regression and queue checks. The five transport widths and twelve scene captures matched the same frozen 1.1.8 fixtures at the pixel level. The four lyric boundary probes had zero unexpected changes. The new icon and menu actions are intentional differences. On the dedicated database the isolation test and the 251-record paging and replay check passed. A Swift-encoded nine-record library went through the real sync RPC inside a rolled-back transaction and restored into a clean profile. The Swift client also confirmed Google availability. The initial authorization redirect went to Google with the registered callback and only email and profile scopes. The release archive was extracted and verified with codesign. The optional updater compiled and linked. Follow-up Google sign-in results are below. Recovery between two physical Macs, signed installation, notarisation and upgrade from an installed previous version still need live verification.
 
 ### Repeating the database round trip
 
@@ -21,7 +21,13 @@ Build 18 passed the local library, rendering, regression and queue checks. The f
 
 ### Build 19 sign-in fix
 
-The first preview assumed the browser reply ran on the UI thread. A real Safari reply arrived on a background queue, and the app exited before exchanging the authorization code. Build 19 forwards the result to the main actor, checks the active attempt and completes the login once. The Library120 regression test delivers the reply from a separate queue and asserts main-actor handling. Re-run the browser flow after updating. Google must return to the app, the session must be stored, and a second clean profile must restore the same library before marking live account recovery verified.
+The first preview assumed the browser reply ran on the UI thread. A real Safari reply arrived on a background queue, and the app exited before exchanging the authorization code. Build 19 forwards the result to the main actor, checks the active attempt and completes the login once. The Library120 regression test delivers the reply from a separate queue and asserts main-actor handling. Safari returned to preview 2 without a crash. The app still rejected a sign-in reply before exchanging the code.
+
+### Build 20 Google sign-in and first sync
+
+The callback parser now checks the exact destination and accepts a single query code with auxiliary fields or an empty browser fragment. Its fixtures reject duplicate codes, credential fragments, errors, an unexpected route and embedded user information. The verifier remains bound to the original login attempt. The app displays a specific failure stage without logging credentials.
+
+On 22 December 2026 a tester completed Google consent from the running Mac app. The account sheet displayed the signed-in state. Supabase recorded a successful token exchange and a successful initial call to the library sync function, both HTTP 200. The background callback test, library fixtures, regression tests and restore of the earlier database fixture passed. This verifies login and first sync on one Mac. Keep the separate two-Mac acceptance test open.
 
 ## Playback and lyric tests
 

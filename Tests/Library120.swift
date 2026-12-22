@@ -78,7 +78,13 @@ import SwiftUI
     print("PASS background authentication reply delivered on the main actor")
     let ok=try Cloud.code(URL(string:Cloud.callback+"?code=sample")!)
     precondition(ok=="sample")
-    for bad in ["https://oauth/return?code=sample",Cloud.callback+"?code=x&code=y",Cloud.callback+"?code=x#fragment",Cloud.callback+"?error=cancel"] {
+    for suffix in ["?code=sample#","?code=sample#sb=","?sb=&code=sample","?code=sample&source=app","?code=sample&"] {
+      let code=try Cloud.code(URL(string:Cloud.callback+suffix)!)
+      precondition(code=="sample")
+    }
+    for bad in ["https://oauth/return?code=sample","com.sirrcartierr.scarrlett://user@oauth/return?code=x",
+                "com.sirrcartierr.scarrlett://oauth/wrong?code=x",Cloud.callback+"?code=x&error=failed",
+                Cloud.callback+"?code=x#code=second",Cloud.callback+"?code=x#access_token=demo",Cloud.callback+"?code=x&code=y",Cloud.callback+"?error=cancel"] {
       precondition((try? Cloud.code(URL(string:bad)!))==nil)
     }
     let verifier=try Cloud.verifier()

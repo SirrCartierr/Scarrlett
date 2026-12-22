@@ -25,7 +25,7 @@ struct PublishedVersion:Decodable {
   static let releases="https://github.com/SirrCartierr/Scarrlett/releases"
   let preview=Bundle.main.infoDictionary?["ScarrlettPreview"] as? Bool == true
   let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "19"
+  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "20"
   var panel=false
   var checking=false
   var message=""

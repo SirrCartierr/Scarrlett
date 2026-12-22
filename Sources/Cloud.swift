@@ -11,6 +11,18 @@ struct CloudSession:Codable,Sendable {
   let user:User
 }
 
+// Show only the failed stage. Never log callback URLs, codes or browser errors.
+enum LoginFailure:String,Error {
+  case route="Google returned to an unexpected address. Reopen Account and try again."
+  case denied="The sign-in provider declined the request. Check that you have tester access."
+  case missing="Google returned without a sign-in code. Try signing in again."
+  case ambiguous="The sign-in reply contained conflicting credentials. Start a new sign-in."
+  case expired="The sign-in code expired or was already used. Start a new sign-in."
+  case service="The account service could not finish sign-in. Try again in a moment."
+  case response="The account service returned an unreadable session. Update Scarrlett and try again."
+  case disconnected="Couldn’t reach the account service. Your local library is still available."
+}
+
 // The publishable key identifies the client only. PostgreSQL decides ownership
 // from the verified access token. No service-role or Google secret in the app.
 enum Cloud {
@@ -37,6 +49,10 @@ enum Cloud {
     r.httpBody=body
     let (data,response)=try await session.data(for:r)
     guard let result=response as? HTTPURLResponse else{throw StoreFailure.offline}
+    if path=="/auth/v1/token?grant_type=pkce",!(200...299).contains(result.statusCode) {
+      if [400,401,403,422].contains(result.statusCode) {throw LoginFailure.expired}
+      throw LoginFailure.service
+    }
     if [401,403].contains(result.statusCode) || (result.statusCode==400 && path.contains("refresh_token")) {throw StoreFailure.expired}
     guard (200...299).contains(result.statusCode) else {throw StoreFailure.offline}
     return data
@@ -71,10 +87,21 @@ enum Cloud {
     return u.url!
   }
   static func code(_ url:URL)throws->String {
-    guard url.scheme=="com.sirrcartierr.scarrlett",url.host=="oauth",url.path=="/return",
-          url.user==nil,url.port==nil,url.fragment==nil,
-          let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems,
-          query.count==1,query.first?.name=="code",let code=query.first?.value,!code.isEmpty else{throw StoreFailure.invalid}
+    guard let parts=URLComponents(url:url,resolvingAgainstBaseURL:false),
+          parts.scheme?.lowercased()=="com.sirrcartierr.scarrlett",
+          parts.host?.lowercased()=="oauth",parts.percentEncodedPath=="/return",
+          parts.user==nil,parts.password==nil,parts.port==nil else{throw LoginFailure.route}
+    // The browser may append an empty hash or auxiliary parameters. Only
+    // exchange one query code, using the secret verifier from this attempt.
+    let fields=parts.queryItems ?? []
+    let fragment=URLComponents(string:"https://localhost/?"+(parts.percentEncodedFragment ?? ""))?.queryItems ?? []
+    let all=fields+fragment
+    if all.contains(where:{["error","error_code","error_description"].contains($0.name)}) {throw LoginFailure.denied}
+    guard !all.contains(where:{["access_token","refresh_token","id_token","provider_token"].contains($0.name)}),
+          !fragment.contains(where:{$0.name=="code"}) else{throw LoginFailure.ambiguous}
+    let codes=fields.filter{$0.name=="code"}
+    guard codes.count<=1 else{throw LoginFailure.ambiguous}
+    guard let code=codes.first?.value,!code.isEmpty,code.utf8.count<=1024 else{throw LoginFailure.missing}
     return code
   }
 }
@@ -152,7 +179,11 @@ enum Credential {
     }
     timeout.cancel()
     try Task.checkCancellation()
-    return try await Cloud.token("pkce",["auth_code":Cloud.code(returned),"code_verifier":verifier])
+    let code=try Cloud.code(returned)
+    do {
+      return try await Cloud.token("pkce",["auth_code":code,"code_verifier":verifier])
+    } catch is DecodingError {throw LoginFailure.response}
+      catch is URLError {throw LoginFailure.disconnected}
   }
 }
 
@@ -220,7 +251,9 @@ enum Credential {
       } catch is CancellationError {note="Sign-in cancelled."}
       catch StoreFailure.noConfig {note="Google sign-in is awaiting provider setup. Your local library is available."}
       catch StoreFailure.write {note="Couldn’t store the session or open the library on this Mac."}
-      catch {note="Couldn’t sign in. Check your connection and try again."}
+      catch let failure as LoginFailure {note=failure.rawValue}
+      catch is URLError {note=LoginFailure.disconnected.rawValue}
+      catch {note="Couldn’t start or complete the browser session. Try signing in again."}
     }
   }
   func schedule(seconds:Int=2) {

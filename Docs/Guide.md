@@ -24,7 +24,7 @@ Choose **Save to Library** from a collection menu to bookmark albums, artists or
 
 ### Optional sign-in
 
-The Google project is in testing. If you have test access, open **More → Account → Continue with Google**. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose whether to add your guest saves. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
+Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google**. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
 
 Use **Sync Now** and check the last successful sync. If you see edits waiting, keep the app open online. When both Macs edit the same item, choose which copy to keep. To continue on another Mac, sign in with the same Google account and wait for sync. Turn on the optional history and resume switches on each Mac where you want those features. Resuming a saved queue loads it paused.
 
