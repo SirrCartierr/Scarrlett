@@ -230,7 +230,9 @@ struct LyricStyle: Codable, Equatable, Sendable {
     save(name)
   }
   func delete() { guard !value.selected.isEmpty else { return }; value.saved[value.selected]=nil; value.selected=""; apply(.scarrlett) }
+  @ObservationIgnored var committed:((Collection)->Void)?
   func commit() {
+    defer {committed?(value)}
     rememberNamedEdit()
     storage.set(try? JSONEncoder().encode(value),forKey:Self.key)
   }

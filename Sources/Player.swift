@@ -3,7 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor @Observable final class Player {
-  let styles=StyleBook()
+  let styles:StyleBook
+  let library:CollectionStore
+  @ObservationIgnored var onNetworkReturn:(()->Void)?
+  var addSelection:[SavedRecording]?
+  var showLibrary=false
+  var editingStyle=false
+  private var storage:UserDefaults {library.defaults}
   var accent=0xffbeb7
   let likes: Likes
   private let lyrics:LyricDepot
@@ -18,18 +24,38 @@ import UniformTypeIdentifiers
     guard let trace,event != lastEvent else { return }
     lastEvent=event;trace(ProcessInfo.processInfo.systemUptime,event)
   }
-  init(likes:Likes = Likes(),lyrics:LyricDepot = .shared,choices:LyricChoices=LyricChoices(),
+  init(library:CollectionStore?=nil,likes:Likes = Likes(),lyrics:LyricDepot = .shared,choices:LyricChoices=LyricChoices(),
        resolve:@escaping Resolve = { try await MusicStreams.shared.resolve($0) },
        artwork:@escaping ArtRequest = { await CoverStore.shared.fetch($0) }) {
+    let store=library ?? CollectionStore(directory:URL.temporaryDirectory.appending(path:UUID().uuidString),defaults:likes.defaults)
+    self.library=store
+    self.styles=StyleBook(store.defaults)
+    self.browser=Discovery(store.defaults)
+    self.recent=(try? JSONDecoder().decode([LikedTrack].self,from:store.defaults.data(forKey:"listens.v1") ?? Data())) ?? []
+    self.autoplay=store.defaults.object(forKey:"smartPlay") as? Bool ?? true
     self.choices=choices
     self.likes = likes
     self.lyrics = lyrics
     self.artwork = artwork; self.resolve=resolve
+    if library != nil {
+      if store.owner==nil && !store.defaults.bool(forKey:"collection.imported.120"),
+         let old=store.defaults.data(forKey:"likedSongs.v1"),
+         (try? JSONDecoder().decode([LikedTrack].self,from:old))==nil {
+        store.issue="Couldn’t read the old likes. Your original data has been kept."
+        likes.protectOriginal=true
+        return
+      }
+      store.migrate(likes.items)
+      guard store.available,store.owner != nil || store.defaults.bool(forKey:"collection.imported.120") else{return}
+      likes.library=store
+      styles.committed={ [weak store] value in store?.edit([.styles(value)]) }
+      restoreLibrary()
+    }
   }
   var uri: String?
   var source = "Preview"
   var streaming: Bool { source == "YouTube Music" }
-  let browser = Discovery()
+  let browser:Discovery
   private var ranges: AudioRanges?
   private var stream: AVQueuePlayer?
   private var resolver: Task<Void,Never>?
@@ -67,7 +93,7 @@ import UniformTypeIdentifiers
   }
   var manual = TrackQueue() { didSet { validateNext(); scheduleLyrics() } }
   var radio = TrackQueue() { didSet { validateNext(); scheduleLyrics() } }
-  var recent = (try? JSONDecoder().decode([LikedTrack].self,from:UserDefaults.standard.data(forKey:"listens.v1") ?? Data())) ?? []
+  var recent:[LikedTrack]
   var cycle = [LikedTrack]()
   var radioTask: Task<Void,Never>?
   var radioMessage = ""
@@ -89,9 +115,10 @@ import UniformTypeIdentifiers
   private(set) var cacheHit = false
   private var unshuffled = [URL]()
   var repeatOne = false { didSet { validateNext();scheduleLyrics() } }
-  var autoplay = UserDefaults.standard.object(forKey:"smartPlay") as? Bool ?? true {
+  var autoplay:Bool {
     didSet {
-      UserDefaults.standard.set(autoplay,forKey:"smartPlay")
+      storage.set(autoplay,forKey:"smartPlay")
+      if !applyingLibrary {library.edit([.preference("smartPlay",String(autoplay))])}
       if autoplay { fillRadio() } else {
         cancelRadio()
         radio.replace([])
@@ -173,6 +200,55 @@ import UniformTypeIdentifiers
     }
   }
   private var ticker: Task<Void, Never>?
+  private var applyingLibrary=false
+  func restoreLibrary() {
+    guard likes.library != nil else{return}
+    applyingLibrary=true
+    defer {applyingLibrary=false}
+    let values=library.values
+    likes.project(values)
+    for value in values {
+      switch value {
+      case .styles(var group):
+        if !editingStyle {
+          group.style.validate()
+          for k in group.saved.keys {group.saved[k]?.validate()}
+          styles.value=group
+          storage.set(try? JSONEncoder().encode(group),forKey:"lyrics.styles.v1")
+        }
+      case .offset(let key,let n):
+        storage.set(n,forKey:"timing."+key)
+        if key==recordingKey {offset=n}
+      case .preference(let key,let val):
+        if key=="smartPlay", let enabled=Bool(val), enabled != autoplay {autoplay=enabled}
+        if key=="look" {storage.set(val,forKey:key)}
+        if key=="lyricsVisible",let enabled=Bool(val){storage.set(enabled,forKey:key)}
+      case .history(let tracks):
+        if storage.bool(forKey:"syncHistory"){recent=tracks.map(\.track)}
+      default:break
+      }
+    }
+  }
+  func savePosition() {
+    guard let t=current.flatMap(SavedRecording.init) else{return}
+    let state=ResumePoint(song:t,seconds:time,waiting:upcoming.compactMap(SavedRecording.init))
+    storage.set(try? JSONEncoder().encode(state),forKey:"lastQueue.120")
+    if storage.bool(forKey:"syncResume") {library.edit([.resume(state)])}
+  }
+  func restorePosition(_ state:ResumePoint) {
+    select("YouTube Music")
+    replace(state.song.song,videoID:state.song.video)
+    current=state.song.track
+    time=max(0,state.seconds)
+    manual.replace(state.waiting.map { var item=$0.track; item.occurrence=UUID();return item })
+  }
+  func detach() {
+    onNetworkReturn=nil
+    ticker?.cancel();ticker=nil;events=nil
+    stop();clearQueue();select("YouTube Music")
+    scheduleTask?.cancel()
+    for task in preloads.values {task.cancel()}
+  }
   func startClock() {
     guard ticker == nil else { return }
     events=PlaybackEvents(self)
@@ -244,14 +320,11 @@ import UniformTypeIdentifiers
   var rating:Int {
     guard let info else { return 0 }
     if streaming, let uri, likes.items.contains(where:{ $0.uri == uri }) { return 1 }
-    return likes.rating(info)
+    return likes.rating(info,video:streaming ? uri:nil)
   }
   func rate(_ value: Int) {
     guard let info else { return }
     let file = source == "Local" && tracks.indices.contains(index) ? tracks[index] : nil
-    if streaming, let uri, let previous = likes.items.first(where:{ $0.uri == uri }), previous.id != info.key {
-      likes.remove(previous)
-    }
     var saved = info
     if streaming && value == 1 && saved.duration == 0 { saved.duration = duration.rounded(.down) }
     likes.set(saved, source: source, uri: uri, file: file, value: value, image: current?.image,
@@ -343,15 +416,16 @@ import UniformTypeIdentifiers
     cacheHit = false
     offset = 0
     guard let song, let id = recordingKey else { return }
-    offset = UserDefaults.standard.object(forKey:"timing." + id) as? Double
-      ?? UserDefaults.standard.double(forKey:"timing." + song.key)
+    offset = storage.object(forKey:"timing." + id) as? Double
+      ?? storage.double(forKey:"timing." + song.key)
     if source != "Preview" { lookup() }
   }
 
   func adjust(_ value: Double) {
     guard let id = recordingKey else { return }
     offset = min(15, max(-15, value))
-    UserDefaults.standard.set(offset, forKey: "timing." + id)
+    storage.set(offset, forKey: "timing." + id)
+    if id.hasPrefix("video.") {library.edit([.offset(id,offset)])}
   }
 
   func search() {
@@ -376,7 +450,7 @@ import UniformTypeIdentifiers
     otherRelease=nil
     findingLyrics=online && streaming
     if reset || sheet.empty {sheet = .init(status:findingLyrics ? LyricSheet.loading : "")}
-    let files = [LyricSheet.file(key)] + (key == song.key ? [] : [LyricSheet.file(song.key)])
+    let files = [lyricURL(key)] + (key == song.key ? [] : [lyricURL(song.key)])
     let sidecar = source == "Local" && tracks.indices.contains(index)
       ? tracks[index].deletingPathExtension().appendingPathExtension("lrc") : nil
     searchTask = Task {
@@ -468,6 +542,9 @@ import UniformTypeIdentifiers
     sheet = lyrics
   }
 
+  private func lyricURL(_ key:String)->URL {
+    library.owner == nil ? LyricSheet.file(key):library.directory.appending(path:"Lyrics/"+key+".lrc")
+  }
   func importLyrics() {
     guard let info else { return }
     let panel = NSOpenPanel()
@@ -477,6 +554,7 @@ import UniformTypeIdentifiers
     guard panel.runModal() == .OK, let url = panel.url, self.info == info else { return }
     guard let id=recordingKey else { return }
     let request=selectionID
+    let file=lyricURL(id)
     Task {
       do {
         let lines = try await Task.detached {
@@ -484,7 +562,6 @@ import UniformTypeIdentifiers
           guard data.count < 4_000_000, let text=String(data:data,encoding:.utf8) else { throw CocoaError(.fileReadCorruptFile) }
           let lines=Line.read(text)
           guard !lines.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-          let file=LyricSheet.file(id)
           try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
           try data.write(to:file,options:.atomic)
           return lines
@@ -787,11 +864,28 @@ struct LikedTrack: Codable, Identifiable {
   var image: String? = nil
   var albumID:String? = nil
   var artistID:String? = nil
-  var id: String { song.key }
+  var occurrence:UUID?=nil
+  var id:String {source=="YouTube Music" ? (uri ?? song.key):song.key}
 }
 
 @MainActor @Observable final class Likes {
-  private let defaults: UserDefaults
+  let defaults: UserDefaults
+  weak var library:CollectionStore?
+  var protectOriginal=false
+  private var ratings=[String:Int]()
+  func project(_ values:[LibraryValue]) {
+    let local=items.filter{SavedRecording($0)==nil}
+    var liked=[(Date,LikedTrack)]()
+    ratings.removeAll()
+    for value in values {
+      if case let .reaction(rating,n,date)=value {
+        ratings[rating.video]=n
+        if n==1 {liked.append((date,rating.track))}
+      }
+    }
+    items=liked.sorted{$0.0>$1.0}.map{$0.1}+local
+    revision+=1
+  }
   private(set) var items: [LikedTrack]
   private var revision = 0
   let directory: URL
@@ -799,7 +893,7 @@ struct LikedTrack: Codable, Identifiable {
     directory.appendingPathComponent(song.key + ".jpg")
   }
   func cache(_ image: NSImage, for song: SongInfo) {
-    guard rating(song) == 1, !FileManager.default.fileExists(atPath: artwork(song).path) else {
+    guard (rating(song) == 1 || items.contains(where:{$0.song.key==song.key})), !FileManager.default.fileExists(atPath: artwork(song).path) else {
       return
     }
     let thumb = NSImage(size: NSSize(width: 160, height: 160))
@@ -830,20 +924,32 @@ struct LikedTrack: Codable, Identifiable {
       (try? JSONDecoder().decode(
         [LikedTrack].self, from: storage.data(forKey: "likedSongs.v1") ?? Data())) ?? []
   }
-  func rating(_ song: SongInfo) -> Int {
+  func rating(_ song: SongInfo,video:String?=nil) -> Int {
     _ = revision
+    if let video,let library {
+      if let n=ratings[video] {return n}
+      if library.rows["reaction."+video] != nil {return 0}
+      return min(0,defaults.integer(forKey:"reaction."+song.key))
+    }
     return defaults.integer(forKey: "reaction." + song.key)
   }
   func set(_ song: SongInfo, source: String, uri: String?, file: URL?, value: Int, image: String? = nil, albumID:String? = nil, artistID:String? = nil) {
+    guard !protectOriginal else{return}
+    let new=LikedTrack(song:song,source:source,uri:uri,file:file,image:image,albumID:albumID,artistID:artistID)
+    if let record=SavedRecording(new),let library {
+      let key="reaction."+record.video
+      guard value==0 ? library.edit([],remove:[key]):library.edit([.reaction(record,value,Date())]) else{return}
+      ratings[record.video]=value
+    }
     if value != 1 { try? FileManager.default.removeItem(at: artwork(song)) }
-    items.removeAll { $0.id == song.key }
+    items.removeAll { $0.id == new.id }
     if value == 1 { items.insert(.init(song: song, source: source, uri: uri, file: file, image: image, albumID:albumID, artistID:artistID), at: 0) }
     defaults.set(try? JSONEncoder().encode(items), forKey: "likedSongs.v1")
-    defaults.set(value, forKey: "reaction." + song.key)
+    if library==nil || SavedRecording(new)==nil {defaults.set(value, forKey: "reaction." + song.key)}
     revision += 1
   }
   func remove(_ item: LikedTrack) {
-    set(item.song, source: item.source, uri: nil, file: nil, value: 0)
+    set(item.song, source: item.source, uri: item.uri, file: nil, value: 0)
   }
 }
 
@@ -862,6 +968,7 @@ extension Player {
   }
   func powerChanged(waking:Bool) {
     reconcileHandoff()
+    if waking {onNetworkReturn?()}
     asleep = !waking
     guard streaming else {return}
     cancelPreparation()
@@ -875,6 +982,7 @@ extension Player {
 
   func networkChanged(available:Bool) {
     reconcileHandoff()
+    if available {onNetworkReturn?()}
     onlinePath=available
     guard streaming else {return}
     cancelPreparation()
@@ -952,7 +1060,7 @@ extension Player {
       return
     }
     if !advance { browser.cancelPendingPlay() }
-    if remember, let current, current.uri != id {
+    if remember, let current, current.queueID != track.queueID {
       history.append(current)
       if history.count > 100 { history.removeFirst() }
     }

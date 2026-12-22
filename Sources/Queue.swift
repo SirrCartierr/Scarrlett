@@ -1,7 +1,7 @@
 import Foundation
 
 extension LikedTrack {
-  var queueID: String { uri ?? file?.absoluteString ?? id }
+  var queueID: String { occurrence?.uuidString ?? uri ?? file?.absoluteString ?? id }
   var matchKey: String { SongInfo.normalized(song.bareTitle) + "|" + SongInfo.normalized(song.lead) }
 }
 
@@ -97,10 +97,12 @@ extension Player {
     playStream(first)
   }
   func rememberPlay(_ item:LikedTrack) {
-    recent.removeAll { $0.queueID == item.queueID }
-    recent.insert(item,at:0)
+    var song=item; song.occurrence=nil
+    recent.removeAll { $0.queueID == song.queueID }
+    recent.insert(song,at:0)
     recent = Array(recent.prefix(100))
-    UserDefaults.standard.set(try? JSONEncoder().encode(recent),forKey:"listens.v1")
+    library.defaults.set(try? JSONEncoder().encode(recent),forKey:"listens.v1")
+    if library.defaults.bool(forKey:"syncHistory") {library.edit([.history(recent.compactMap(SavedRecording.init))])}
   }
   func cancelRadio() {
     radioTask?.cancel()
@@ -126,7 +128,7 @@ extension Player {
         var keys = Set(excluded.map(\.matchKey))
         var ids = Set(excluded.map(\.queueID)).union(omitted)
         let valid = list.filter {
-          ids.insert($0.queueID).inserted && keys.insert($0.matchKey).inserted && likes.rating($0.song) >= 0
+          ids.insert($0.queueID).inserted && keys.insert($0.matchKey).inserted && likes.rating($0.song,video:$0.uri) >= 0
         }
         for limit in [35,8,1,0] {
           let played = Set(recent.prefix(limit).map(\.matchKey))

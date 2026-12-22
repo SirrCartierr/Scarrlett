@@ -316,6 +316,7 @@ struct TrackActions: View {
             rating == -1 ? "Undo dislike" : "Dislike in Scarrlett", systemImage: "hand.thumbsdown"
           ) { p.rate(rating == -1 ? 0 : -1) }
         }
+        if let current=p.current {PlaylistAction(player:p,track:current)}
         Button("Copy title and artist") {
           let board = NSPasteboard.general
           board.clearContents()
@@ -325,7 +326,7 @@ struct TrackActions: View {
         Button("Stop",action:p.stop)
         if p.source != "Preview" { Button("Import lyrics…", action: p.importLyrics) }
         Divider()
-        Text("Ratings are saved on this Mac")
+        Text(p.library.owner==nil ? "Ratings are saved on this Mac":"Ratings sync with your Scarrlett account")
       } label: {
         Image(systemName: "ellipsis").rotationEffect(.degrees(90)).frame(width: 18, height: 26)
       }
@@ -544,7 +545,8 @@ struct LikedSongs: View {
         } label: {
           Image(systemName: "chevron.left").frame(width: 22, height: 24)
         }.buttonStyle(.glass).help("Back").accessibilityLabel("Back")
-        Text("Liked Songs").font(.title.bold()).fixedSize()
+        Text("Liked Songs").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.75)
+        Button("Playlists",systemImage:"music.note.list"){p.showLibrary=true}.buttonStyle(.glass).labelStyle(.iconOnly).help("Playlists, albums and artists")
         Text("\(songs.count)").font(.caption.bold()).monospacedDigit().padding(.horizontal, 8)
           .padding(.vertical, 4).background(.white.opacity(0.14), in: Capsule())
         Spacer(minLength: 4)
@@ -608,7 +610,7 @@ struct LikedSongs: View {
                 } label: {
                   Image(systemName: "heart.fill").foregroundStyle(.pink).padding(6)
                 }.accessibilityLabel("Unlike " + item.song.title).help("Remove from Liked Songs")
-              }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
+              }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
                 .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))
             }
           }

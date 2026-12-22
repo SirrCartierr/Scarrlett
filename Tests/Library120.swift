@@ -1,0 +1,102 @@
+import SwiftUI
+
+@main @MainActor struct LibraryTests {
+  static func main() throws {
+    _=NSApplication.shared
+    let root=URL.temporaryDirectory.appending(path:UUID().uuidString)
+    let domain="test.scarrlett."+UUID().uuidString
+    let defaults=UserDefaults(suiteName:domain)!
+    defer {defaults.removePersistentDomain(forName:domain);try? FileManager.default.removeItem(at:root)}
+    let guest=CollectionStore(directory:root,defaults:defaults)
+    let a=LikedTrack(song:PreviewSong.info,source:"YouTube Music",uri:"aaaaaaaaaaa",file:nil,image:"file:///private/local.jpg")
+    var b=LikedTrack(song:a.song,source:a.source,uri:"bbbbbbbbbbb",file:nil)
+    b.image="https://i.ytimg.com/cover?token=private"
+    let local=LikedTrack(song:a.song,source:"Local",uri:nil,file:URL(fileURLWithPath:"/private/demo.mp3"))
+    defaults.set(try JSONEncoder().encode([a,b,local]),forKey:"likedSongs.v1")
+    defaults.set(0.5,forKey:"timing.video.aaaaaaaaaaa")
+    let likes=Likes(defaults,directory:root.appending(path:"covers"))
+    let player=Player(library:guest,likes:likes)
+    precondition(guest.available && guest.pending.isEmpty && likes.items.count==3)
+    precondition(guest.transferable.count==3 && SavedRecording(local)==nil)
+    likes.set(a.song,source:a.source,uri:a.uri,file:nil,value:-1)
+    precondition(likes.rating(a.song,video:a.uri) == -1 && likes.rating(b.song,video:b.uri)==1)
+    guest.migrate([a,b])
+    player.restoreLibrary()
+    precondition(likes.items.count==2 && likes.items.last?.source=="Local")
+    let x=SavedRecording(a)!,y=SavedRecording(b)!
+    let mix=Mix(name:"Rain on the way home")
+    precondition(guest.append([x,y,x],to:mix,new:true))
+    let entries=guest.entries(mix.id)
+    var queue=TrackQueue();queue.replace(entries.map(\.track))
+    precondition(queue.items.count==3)
+    guest.move(entries[2],to:entries[0].id)
+    precondition(guest.entries(mix.id).map(\.id)==[entries[2].id,entries[0].id,entries[1].id])
+    precondition(guest.edit([.history([x]),.resume(ResumePoint(song:y,seconds:11,waiting:[x,x]))]))
+    let backup=try JSONEncoder().encode(LibraryBackup(items:guest.transferable))
+    let serialized=String(decoding:backup,as:UTF8.self)
+    for word in ["private","token=","history","resume","mp3"] {precondition(!serialized.contains(word))}
+    let copy=try JSONDecoder().decode(LibraryBackup.self,from:backup)
+    let id=UUID(),directory=root.appending(path:"owner")
+    let initial=CollectionStore(directory:directory,defaults:defaults,owner:id)
+    precondition(initial.merge(copy.items) && initial.merge(copy.items))
+    let db=CollectionStore(directory:directory,defaults:defaults,owner:id)
+    precondition(db.pending.count==copy.items.count && db.pending.map(\.op)==initial.pending.map(\.op))
+    precondition(db.entries(mix.id)==guest.entries(mix.id))
+    let sent=db.pending
+    let changes=sent.enumerated().map{CloudRow(key:$1.key,revision:Int64($0+1),op:$1.op,value:$1.value)}
+    var renamed=mix;renamed.name="Midnight"
+    db.edit([.mix(renamed)])
+    try db.receive(SyncBatch(changes:changes,conflicts:[]),sent:sent)
+    precondition(db.pending.count==1 && db.conflicts.isEmpty && db.mixes.first?.name=="Midnight")
+    let key=LibraryValue.mix(mix).key
+    let remote=CloudRow(key:key,revision:db.cursor+1,op:UUID(),value:nil)
+    try db.receive(SyncBatch(changes:[remote],conflicts:[remote]),sent:db.pending)
+    precondition(db.conflicts==[key] && db.pending.isEmpty)
+    db.resolve(key,keepMine:true)
+    precondition(db.pending.first?.base==remote.revision)
+    try db.receive(SyncBatch(changes:[CloudRow(key:key,revision:db.cursor+1,op:UUID(),value:nil)],conflicts:[]),sent:db.pending)
+    db.resolve(key,keepMine:false)
+    precondition(db.merge(copy.items) && db.mixes.isEmpty && db.pending.isEmpty && db.conflicts.isEmpty)
+    let other=CollectionStore(directory:root.appending(path:"other"),defaults:defaults,owner:UUID())
+    precondition(other.values.isEmpty && other.cursor==0)
+    print("PASS migration, recording identity, duplicate playlist entries, order, backups, isolation, relaunch, conflicts and removals")
+    let ok=try Cloud.code(URL(string:Cloud.callback+"?code=sample")!)
+    precondition(ok=="sample")
+    for bad in ["https://oauth/return?code=sample",Cloud.callback+"?code=x&code=y",Cloud.callback+"?code=x#fragment",Cloud.callback+"?error=cancel"] {
+      precondition((try? Cloud.code(URL(string:bad)!))==nil)
+    }
+    let verifier=try Cloud.verifier()
+    precondition(!Cloud.loginURL(verifier).absoluteString.contains(verifier))
+    func publication(_ tag:String,_ draft:Bool=false,_ beta:Bool=false,_ zip:Bool=true)->PublishedVersion{
+      PublishedVersion(tag_name:tag,prerelease:beta,draft:draft,assets:zip ? [.init(name:"Scarrlett-"+tag.dropFirst()+".zip")]:[])
+    }
+    for item in [publication("v1.2.0"),publication("v1.1.8"),publication("v2.0.0",true),publication("v2.0.0",false,true),publication("v2.0.0",false,false,false),publication("v1.3.0-rc")] {
+      precondition(item.newer(than:"1.2.0")==nil)
+    }
+    precondition(publication("v1.10.0").newer(than:"1.2.0")=="1.10.0")
+    precondition(publication("v1.2.0").newer(than:"1.2.0",preview:true)=="1.2.0")
+    print("PASS OAuth callback, verifier, numeric versions, drafts and missing builds")
+    let proof=URL(fileURLWithPath:".build/v1/library")
+    try FileManager.default.createDirectory(at:proof,withIntermediateDirectories:true)
+    func shot<V:View>(_ v:V,_ name:String,_ w:CGFloat,_ h:CGFloat)throws {
+      let host=NSHostingView(rootView:v.environment(\.colorScheme,.dark).background(Color(rgb:0x1a1517)))
+      host.frame=NSRect(x:0,y:0,width:w,height:h)
+      let win=NSWindow(contentRect:host.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+      win.appearance=NSAppearance(named:.darkAqua);win.contentView=host
+      host.layoutSubtreeIfNeeded();RunLoop.main.run(until:Date().addingTimeInterval(0.25));host.layoutSubtreeIfNeeded()
+      let bitmap=host.bitmapImageRepForCachingDisplay(in:host.bounds)!
+      host.cacheDisplay(in:host.bounds,to:bitmap)
+      try bitmap.representation(using:.png,properties:[:])!.write(to:proof.appending(path:name+".png"))
+      win.contentView=nil
+    }
+    try shot(MyLibrary(p:player),"library",625,430)
+    try shot(AddToMix(p:player,songs:[x]),"add",380,400)
+    let accounts=Accounts(guest:player)
+    accounts.session=CloudSession(access_token:"",refresh_token:"",expires_at:0,user:.init(id:id,email:"listener@example.org"))
+    try shot(AccountPanel(accounts:accounts),"account",425,430)
+    let updates=Updates()
+    updates.newer="1.3.0"
+    try shot(UpdatePanel(model:updates),"updates",410,310)
+    print("PASS rendered four new sheets")
+  }
+}

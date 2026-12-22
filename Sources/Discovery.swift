@@ -100,8 +100,12 @@ enum Detail {
   var suggestions = [MusicCard]()
   var suggesting = false
   var suggestionFailed = false
-  var searches = UserDefaults.standard.stringArray(forKey:"recentSearches.v1") ?? [] {
-    didSet { UserDefaults.standard.set(searches,forKey:"recentSearches.v1") }
+  let defaults:UserDefaults
+  init(_ storage:UserDefaults = .standard) {
+    defaults=storage; searches=storage.stringArray(forKey:"recentSearches.v1") ?? []
+  }
+  var searches:[String] {
+    didSet { defaults.set(searches,forKey:"recentSearches.v1") }
   }
   var home = [MusicCard]()
   var explore = [MusicCard]()

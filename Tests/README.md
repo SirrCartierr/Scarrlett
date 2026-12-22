@@ -1,6 +1,19 @@
 # Testing Scarrlett
 
-Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the results and limitations of this build.
+Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the earlier release.
+
+## 1.2.0 preview checks
+
+Use isolated test profiles and synthetic music metadata. Never use a listener’s library for an upgrade test.
+
+- `bash Tests/ui.sh Sources Library120 Library120` checks legacy likes migration, distinct video IDs with identical metadata, repeated entries, ordering, backup exclusions, SQLite relaunch, pending writes, in-flight edits, conflict choices and update eligibility. It renders the account, new playlist, library and update sheets without opening Keychain.
+- `bash Tests/ui.sh Sources Scenes Screens -D OFFLINE` captures preview, compact window, mini player, dark and bright covers, high contrast and editor views. Run both this harness and the motion-frozen main.swift harness against the previous and candidate Sources directories.
+- `Tests/SyncIsolation.sql` runs inside a rollback-only test transaction. Verify that guest access and direct table access are denied, retries stay idempotent, stale revisions conflict and the two test identities see independent records.
+- `bash Scripts/release.sh --check` verifies the optional Sparkle build and linkage. For a release, also perform the signed upgrade test in [Releasing](../Docs/Releasing.md).
+
+Build 18 passed the local library, rendering, regression and queue checks. The five transport widths and twelve scene captures matched the same frozen 1.1.8 fixtures at the pixel level. The four lyric boundary probes had zero unexpected changes. The new icon and menu actions are intentional differences. The SQL isolation test passed on the dedicated database. The release archive was extracted and verified with codesign. The optional updater compiled and linked. Google consent, real two-Mac restore, signed installation, notarisation and upgrade from an installed previous version still need live verification.
+
+## Playback and lyric tests
 
 Run `bash Tests/run.sh` for rendering at five window widths, lyric parsing and timing, local playback, artwork, navigation and queue checks. Run `bash Tests/live.sh` for an online test with muted playback. It requests public catalog data, audio and lyrics from the enabled online sources. It uses a temporary cover directory and a separate likes store. It seeks near the end of recordings to check automatic transitions, Repeat One and stopping with Autoplay off.
 

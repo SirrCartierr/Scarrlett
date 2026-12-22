@@ -53,8 +53,11 @@ precondition(Line(time:0,words:"a b").cues.isEmpty)
 print("Passed alternate release matching, timing, TTML and karaoke tests.")
 
 let app = NSApplication.shared
+UserDefaults.standard.set(false,forKey:"motion")
 let p = Player()
 p.select("Preview")
+p.browser.loading=true
+p.browser.select(.player)
 let host = NSHostingView(rootView: Deck(p: p))
 host.frame = NSRect(x: 0, y: 0, width: 1060, height: 686)
 let window = NSWindow(

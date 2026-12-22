@@ -12,5 +12,5 @@ if [[ "$check" == Audit || "$check" == Transition || "$check" == Continuous ]]; 
     exit 1
   fi
 fi
-swiftc -parse-as-library -swift-version 6 ${SWIFT_TEST_FLAGS:-} -module-cache-path .build/modules Sources/{Desktop,Lyrics,LyricDepot,LyricSources,LyricStyle,LyricLayout,Player,Preview,Services,Streaming,Discovery,Queue}.swift "Tests/$check.swift" -o ".build/glass-test/$check"
+swiftc -parse-as-library -swift-version 6 ${SWIFT_TEST_FLAGS:-} -module-cache-path .build/modules Sources/{Desktop,CollectionStore,Lyrics,LyricDepot,LyricSources,LyricStyle,LyricLayout,Player,Preview,Services,Streaming,Discovery,Queue}.swift "Tests/$check.swift" -o ".build/glass-test/$check"
 NSUnbufferedIO=YES ".build/glass-test/$check"

@@ -1,26 +1,27 @@
 # Scarrlett
 
-A native music player for **Apple silicon Macs running macOS 26 or later**. Search YouTube Music, play public tracks directly in Scarrlett and follow the lyrics as each word lights up. You can also play your own audio files and playlists.
+A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.1.8 for Mac](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · [Release notes](Update-1.1.8.md) · [User guide](Docs/Guide.md)
+**[Download 1.1.8 stable](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · **[Try 1.2.0 preview](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.2.0-beta.1)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.2.0.md)
 
 ![Scarrlett showing After Rain in Now Playing, with rose word highlights, album artwork and a glass playback bar](Docs/now-playing.jpg)
 
 *Try this view with **More → Preview**, then select **Lyrics Style → Garnet**.*
 
-## What’s new in 1.1.8
+## What’s new in the 1.2.0 preview
 
-- **More ways to find lyrics.** Better Lyrics joins YouTube Music, LRCLIB and Unison. Scarrlett can also read matching lyrics from an existing local ytm-rs cache while ytm-rs is closed.
-- **A better match for each recording.** Scarrlett checks part numbers, artists, versions and duration. Use **Find lyrics** or **Source** to save your preferred match for that recording. **Use automatic** clears the choice.
-- **Faster lyrics on first play.** Cached lines appear while online sources finish. Scarrlett can upgrade to word timing when it arrives. This update fixes a spinner that could remain visible after the lyrics had loaded.
-- **Garnet.** The new preset pairs rounded lettering with rose highlights and a soft glide. You can still adjust the font, colours, movement and companion text for each language.
-- **Playback after a break.** Scarrlett checks prepared audio before using it, replaces expired links and tries to resume from the last position after a connection change.
+<img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s scarlet spider lily on black">
 
-[See the playback, lyrics and queue test results](Update-1.1.8.md)
+- **Your playlists.** Open **More → Playlists** or choose **Add to Playlist** on a song. Reorder tracks, include repeats, pick a cover and keep albums, artists and public playlists together.
+- **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
+- **Optional accounts.** The preview includes the Google sign-in screen and private Scarrlett sync code. Provider setup and live testing are pending. For now, local saves and backup transfers work without signing in.
+- **Update reminders.** Once you install this preview, Scarrlett checks GitHub daily for stable releases. A small dot on **More** lets you review a new version after your song ends. Installation is manual in this preview.
+
+[What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
 
 ## Get started
 
-1. Download the ZIP above, unzip it and drag **Scarrlett.app** into Applications. The build is locally signed and has no Apple notarisation. macOS may block it on first launch. You can also [build it from source](#build-from-source).
+1. Choose the stable ZIP or the preview ZIP, unzip it and drag **Scarrlett.app** into Applications. Both builds are locally signed and have no Apple notarisation. macOS may block it on first launch. You can also [build it from source](#build-from-source).
 2. Choose a song on **Home**, browse **Explore** or press **⌘K** to search. Streaming requires internet access. No separate player, account or pasted URL is required for public tracks.
 3. Click the cover, title or credits in the bottom bar to open **Now Playing**. Switch between **Artwork** and **Lyrics**. Press **Esc** to go back.
 4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **YouTube Music and LRCLIB**. You can switch Unison, Better Lyrics and local ytm-rs matching on or off separately.
@@ -56,6 +57,6 @@ With Xcode 26 or later installed, open `Scarrlett.xcodeproj`, select the **Scarr
 bash package.sh GCC_GENERATE_DEBUGGING_SYMBOLS=NO
 ```
 
-Scarrlett uses SwiftUI, AVFoundation and URLSession. Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
+The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build adds Sparkle.  Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
 [Testing and diagnostics](Tests/README.md) · [Report an issue](https://github.com/SirrCartierr/Scarrlett/issues)

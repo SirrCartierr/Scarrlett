@@ -1,0 +1,276 @@
+import AuthenticationServices
+import CryptoKit
+import Security
+import SwiftUI
+
+struct CloudSession:Codable,Sendable {
+  struct User:Codable,Sendable {let id:UUID;let email:String?}
+  let access_token:String
+  let refresh_token:String
+  let expires_at:Double
+  let user:User
+}
+
+// The publishable key identifies the client only. PostgreSQL decides ownership
+// from the verified access token. No service-role or Google secret in the app.
+enum Cloud {
+  static let base="https://allmhlflwwarclxakqhc.supabase.co"
+  static let publishable="sb_publishable_Bu_ExAyf1_oq3WbIXF5dqQ_nPWjNQLH"
+  static let callback="com.sirrcartierr.scarrlett://oauth/return"
+  static let session:URLSession = {
+    let configuration=URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage=nil
+    configuration.urlCache=nil
+    configuration.timeoutIntervalForRequest=20
+    configuration.timeoutIntervalForResource=45
+    return URLSession(configuration:configuration,delegate:NoRedirects(),delegateQueue:nil)
+  }()
+  final class NoRedirects:NSObject,URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping @Sendable(URLRequest?)->Void){completionHandler(nil)}
+  }
+  static func request(_ path:String,body:Data?=nil,token:String?=nil)async throws->Data {
+    var r=URLRequest(url:URL(string:base+path)!)
+    r.httpMethod=body == nil ? "GET":"POST"
+    r.setValue(publishable,forHTTPHeaderField:"apikey")
+    if let token {r.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")}
+    r.setValue("application/json",forHTTPHeaderField:"Content-Type")
+    r.httpBody=body
+    let (data,response)=try await session.data(for:r)
+    guard let result=response as? HTTPURLResponse else{throw StoreFailure.offline}
+    if [401,403].contains(result.statusCode) || (result.statusCode==400 && path.contains("refresh_token")) {throw StoreFailure.expired}
+    guard (200...299).contains(result.statusCode) else {throw StoreFailure.offline}
+    return data
+  }
+  static func googleEnabled()async throws->Bool {
+    let data=try await request("/auth/v1/settings")
+    let settings=try JSONSerialization.jsonObject(with:data) as? [String:Any]
+    return (settings?["external"] as? [String:Any])?["google"] as? Bool == true
+  }
+  static func token(_ grant:String,_ fields:[String:String])async throws->CloudSession {
+    let data=try await request("/auth/v1/token?grant_type="+grant,body:JSONEncoder().encode(fields))
+    return try JSONDecoder().decode(CloudSession.self,from:data)
+  }
+  struct Push:Encodable {let since:Int64;let edits:[Mutation]}
+  static func sync(_ token:String,cursor:Int64,changes:[Mutation])async throws->SyncBatch {
+    let data=try await request("/rest/v1/rpc/scarrlett_sync_v1",body:JSONEncoder().encode(Push(since:cursor,edits:changes)),token:token)
+    return try JSONDecoder().decode(SyncBatch.self,from:data)
+  }
+  static func verifier()throws->String {
+    var bytes=[UInt8](repeating:0,count:48)
+    guard SecRandomCopyBytes(kSecRandomDefault,bytes.count,&bytes)==errSecSuccess else{throw StoreFailure.invalid}
+    return safe(Data(bytes))
+  }
+  static func safe(_ data:Data)->String {
+    data.base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
+  }
+  static func loginURL(_ verifier:String)->URL {
+    var u=URLComponents(string:base+"/auth/v1/authorize")!
+    u.queryItems=[.init(name:"provider",value:"google"),.init(name:"redirect_to",value:callback),
+                  .init(name:"code_challenge",value:safe(Data(SHA256.hash(data:Data(verifier.utf8))))),
+                  .init(name:"code_challenge_method",value:"s256"),.init(name:"prompt",value:"select_account")]
+    return u.url!
+  }
+  static func code(_ url:URL)throws->String {
+    guard url.scheme=="com.sirrcartierr.scarrlett",url.host=="oauth",url.path=="/return",
+          url.user==nil,url.port==nil,url.fragment==nil,
+          let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems,
+          query.count==1,query.first?.name=="code",let code=query.first?.value,!code.isEmpty else{throw StoreFailure.invalid}
+    return code
+  }
+}
+
+enum Credential {
+  static var query:[String:Any] {
+    [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"com.sirrcartierr.scarrlett.auth",kSecAttrAccount as String:Cloud.base]
+  }
+  static func load()throws->CloudSession? {
+    var q=query; q[kSecReturnData as String]=true
+    var value:CFTypeRef?
+    let status=SecItemCopyMatching(q as CFDictionary,&value)
+    if status==errSecItemNotFound {return nil}
+    guard status==errSecSuccess,let data=value as? Data else{throw StoreFailure.write}
+    return try JSONDecoder().decode(CloudSession.self,from:data)
+  }
+  static func save(_ session:CloudSession?)throws {
+    guard let session else {
+      let status=SecItemDelete(query as CFDictionary)
+      guard [errSecSuccess,errSecItemNotFound].contains(status) else {throw StoreFailure.write}
+      return
+    }
+    let values:[String:Any]=[kSecValueData as String:try JSONEncoder().encode(session),kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+    var status=SecItemUpdate(query as CFDictionary,values as CFDictionary)
+    if status==errSecItemNotFound {status=SecItemAdd(query.merging(values){_,v in v} as CFDictionary,nil)}
+    guard status==errSecSuccess else{throw StoreFailure.write}
+  }
+}
+@MainActor final class LoginWindow:NSObject,ASWebAuthenticationPresentationContextProviding {
+  var web:ASWebAuthenticationSession?
+  func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
+    NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
+  }
+  func authenticate()async throws->CloudSession {
+    guard web==nil else{throw StoreFailure.invalid}
+    guard try await Cloud.googleEnabled() else{throw StoreFailure.noConfig}
+    let verifier=try Cloud.verifier()
+    let timeout=Task { @MainActor [weak self] in
+      try? await Task.sleep(for:.seconds(300))
+      if !Task.isCancelled {self?.web?.cancel()}
+    }
+    defer {timeout.cancel();web=nil}
+    let returned:URL=try await withCheckedThrowingContinuation { continuation in
+      let auth=ASWebAuthenticationSession(url:Cloud.loginURL(verifier),callback:.customScheme("com.sirrcartierr.scarrlett")) { url,error in
+        if let url {continuation.resume(returning:url)}
+        else {continuation.resume(throwing:CancellationError())}
+      }
+      auth.presentationContextProvider=self
+      auth.prefersEphemeralWebBrowserSession=true
+      web=auth
+      if !auth.start(){continuation.resume(throwing:StoreFailure.invalid)}
+    }
+    timeout.cancel()
+    try Task.checkCancellation()
+    return try await Cloud.token("pkce",["auth_code":Cloud.code(returned),"code_verifier":verifier])
+  }
+}
+
+@MainActor @Observable final class Accounts {
+  let guest:Player
+  var player:Player
+  var session:CloudSession?
+  var accountOpen=false
+  var busy=false
+  var note=""
+  var mergePrompt=false
+  var lastSync:Date?
+  private let login=LoginWindow()
+  @ObservationIgnored private var work:Task<Void,Never>?
+  @ObservationIgnored private var debounce:Task<Void,Never>?
+  @ObservationIgnored private var generation=UUID()
+  private var retry=0
+  static func make(_ owner:UUID?=nil)->Player {
+    let base=URL.applicationSupportDirectory.appending(path:"Scarrlett")
+    let path=owner.map{base.appending(path:"Accounts/"+$0.uuidString)} ?? base
+    let storage=owner.map{UserDefaults(suiteName:"com.sirrcartierr.scarrlett."+$0.uuidString)!} ?? .standard
+    let library=CollectionStore(directory:path,defaults:storage,owner:owner)
+    let likes=Likes(storage,directory:path.appending(path:"Covers"))
+    return Player(library:library,likes:likes,choices:LyricChoices(directory:path.appending(path:"Matches")))
+  }
+  init(guest preview:Player?=nil) {
+    let local=preview ?? Self.make()
+    guest=local;player=local
+    if preview != nil {return}
+    do {
+      if let stored=try Credential.load() {
+        session=stored
+        player=Self.make(stored.user.id)
+        bind()
+      }
+    } catch {note="Couldn’t open your session in Keychain. Sign in again."}
+  }
+  var store:CollectionStore {player.library}
+  private func bind() {
+    let old=generation
+    store.changed={ [weak self] in
+      guard let self,self.generation==old else{return}
+      self.schedule()
+    }
+    player.onNetworkReturn={ [weak self] in self?.sync() }
+    sync()
+  }
+  func signIn() {
+    guard !busy else{return}
+    busy=true;note=""
+    let mark=generation
+    work=Task {
+      defer {login.web=nil;if generation==mark{busy=false}}
+      do {
+        let fresh=try await login.authenticate()
+        guard generation==mark,!Task.isCancelled else{return}
+        if let current=session,current.user.id != fresh.user.id {
+          note="Sign in to the original account to sync pending edits first.";return
+        }
+        let next=Self.make(fresh.user.id)
+        guard next.library.available else {throw StoreFailure.write}
+        try Credential.save(fresh)
+        player.library.changed=nil;player.detach()
+        generation=UUID();session=fresh;player=next;busy=false;accountOpen=true;bind()
+      } catch is CancellationError {note="Sign-in cancelled."}
+      catch StoreFailure.noConfig {note="Google sign-in is awaiting provider setup. Your local library is available."}
+      catch StoreFailure.write {note="Couldn’t store the session or open the library on this Mac."}
+      catch {note="Couldn’t sign in. Check your connection and try again."}
+    }
+  }
+  func schedule(seconds:Int=2) {
+    debounce?.cancel()
+    debounce=Task { [weak self] in
+      try? await Task.sleep(for:.seconds(seconds))
+      if !Task.isCancelled {self?.sync()}
+    }
+  }
+  func sync() {
+    guard var auth=session,!busy,store.available else{return}
+    let mark=generation,db=store
+    busy=true;note=""
+    work=Task {
+      defer {if mark==generation {busy=false}}
+      do {
+        if auth.expires_at < Date().timeIntervalSince1970+90 {
+          let refreshed=try await Cloud.token("refresh_token",["refresh_token":auth.refresh_token])
+          guard mark==generation,refreshed.user.id==auth.user.id else{throw StoreFailure.expired}
+          try Credential.save(refreshed);auth=refreshed;session=auth
+        }
+        for _ in 0..<500 {
+          let sent=Array(db.pending.prefix(100))
+          let page=try await Cloud.sync(auth.access_token,cursor:db.cursor,changes:sent)
+          guard mark==generation,!Task.isCancelled else{return}
+          try db.receive(page,sent:sent)
+          if page.changes.count<200 && db.pending.isEmpty {break}
+          if page.changes.isEmpty && page.conflicts.isEmpty && !sent.isEmpty {throw StoreFailure.invalid}
+        }
+        player.restoreLibrary()
+        if db.pending.isEmpty && db.conflicts.isEmpty {lastSync=Date()}
+        if !db.defaults.bool(forKey:"mergeReviewed"),!guest.library.transferable.isEmpty,
+            (UserDefaults.standard.string(forKey:"guestClaim") ?? auth.user.id.uuidString)==auth.user.id.uuidString {
+          mergePrompt=true
+        }
+        retry=0
+        schedule(seconds:db.pending.isEmpty ? 120:2)
+      } catch StoreFailure.expired {note="Sign in again to resume sync."}
+      catch {note="Sync paused. Edits are saved on this Mac.";retry=min(7,retry+1);schedule(seconds:(1<<retry)+Int.random(in:1...4))}
+    }
+  }
+  func merge(_ include:Bool) {
+    if include {
+      guard store.merge(guest.library.transferable) else{return}
+      UserDefaults.standard.set(store.owner?.uuidString,forKey:"guestClaim")
+      player.restoreLibrary()
+    }
+    store.defaults.set(true,forKey:"mergeReviewed");mergePrompt=false
+    sync()
+  }
+  func signOut(all:Bool=false) {
+    guard let old=session,!busy else{return}
+    guard store.pending.isEmpty,store.conflicts.isEmpty else{note="Sync or resolve your pending changes before signing out.";return}
+    busy=true;note=""
+    let account=store
+    work=Task {
+      do {
+        do {_ = try await Cloud.request("/auth/v1/logout?scope="+(all ? "global":"local"),body:Data("{}".utf8),token:old.access_token)}
+        catch {if all {note="Couldn’t sign out all devices. Try again online.";busy=false;return}
+          note="Signed out locally. The remote session could not be revoked."}
+        guard account.pending.isEmpty,account.conflicts.isEmpty else{
+          note="Sign in again to finish syncing your latest changes."
+          busy=false
+          return
+        }
+        try Credential.save(nil)
+        generation=UUID();debounce?.cancel();account.changed=nil;player.detach()
+        account.defaults.removePersistentDomain(forName:"com.sirrcartierr.scarrlett."+old.user.id.uuidString)
+        session=nil;mergePrompt=false;lastSync=nil
+        player=guest;busy=false
+        do {try FileManager.default.removeItem(at:account.directory)}
+        catch {note="Signed out. Local cached files could not be fully removed."}
+      } catch {busy=false;note="Couldn’t clear the session from Keychain."}
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# Your library and privacy
+
+Updated 22 December 2026 for the 1.2.0 preview.
+
+## Listening without an account
+
+You can listen as a guest. Your guest library, artwork, search history, local file references, playback history and preferences are saved on your Mac. Other people with access to the same macOS user profile may see them. Use separate macOS users on a shared computer. Music searches, playback and artwork requests still contact the relevant providers. The [list of lyrics providers](Guide.md#finding-lyrics) explains what each one receives. The app has no advertising or analytics SDK.
+
+## Optional account
+
+Opening Account checks whether Google sign-in is enabled on the Scarrlett Supabase project. When enabled, your browser handles Google authentication. Supabase receives the identity information returned by Google, including your email address and account identifier. The app uses the Supabase user ID to separate accounts. The local session is kept in macOS Keychain. Scarrlett never asks for your Google password or for access to your Gmail, Google Drive or private YouTube library.
+
+The library database is hosted by Supabase in Singapore. Signed-in edits can include public recording IDs, titles, artists, album metadata, artwork references, reactions and timestamps, playlist names and order, saved collections, lyric styles, timing corrections and appearance, lyrics visibility and autoplay choices. Cloud access is limited by the signed-in account. Project administrators can administer the database. This is not end-to-end encryption.
+
+- **Guest saves** are copied only if you approve a merge. The original stays in the guest library.
+- **Recent songs and playback position** have separate opt-in controls. Enabling them can upload recent public songs or your current queue. Turning a control off queues removal of that cloud record. Turn it off on every Mac to prevent later saves from another device.
+- **Local audio, lyric files, search terms, session credentials and audio stream links** are excluded from library sync. Artwork and lyric caches can remain on disk. Cloud saves do not guarantee a recording will stay playable.
+- **Export Library** saves an unencrypted file with transferable library data. It excludes recent history and resume state. Keep it somewhere private. A backup merge preserves existing removals.
+
+## Signing out and deleting data
+
+Wait for sync before signing out. Sign Out on This Mac clears the local session and attempts to remove this account’s local library and preferences. The guest library and cloud records remain. Sign Out Everywhere also requests revocation of other refresh sessions. An already issued access token can remain valid until it expires.
+
+Remove individual items from your library and sync the changes. The server retains removal markers and operation IDs to keep disconnected Macs from replaying old edits. Account records remain until the account is deleted. The preview has no self-service account deletion. During testing, contact the person who invited you privately for account removal. Do not post your email, library, logs containing tokens or sign-in links in a public issue. Removing the Scarrlett account removes its live database rows. Provider backups, downloaded exports, other Macs and your Google account have separate lifetimes.
+
+## Update checks
+
+With automatic checks enabled the preview contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.

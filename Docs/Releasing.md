@@ -1,0 +1,24 @@
+# Shipping a Mac release
+
+## Before every update
+
+Changes to the app on main trigger the read-only Release reminder workflow. Its summary and annotations flag outstanding steps for the maintainer. It does not publish builds.
+
+- Increase the build number in both Xcode configurations. Increase the marketing version for each stable release. Refresh the README, repository description if the scope changed and `Update-VERSION.md`. Run `bash Scripts/check-release.sh v1.1.8` with the previous stable tag substituted.
+- Run the [test checklist](../Tests/README.md) and [design checks](../AGENTS.md). Review the privacy page when data handling changes. Confirm a clean backup before a real upgrade.
+- A commit makes source available. A published GitHub Release with its Mac ZIP is what the preview checks. Anyone on 1.1.8 needs one manual upgrade. The preview checks on launch when due and about daily while open, and offers a manual check in the app menu. The check looks for a stable version tag and matching ZIP. It cannot validate future hardware or OS changes. Keep the same requirements for this channel or implement explicit compatibility metadata first.
+
+## Manual previews
+
+Run `SCARRLETT_PREVIEW=1 bash package.sh` for an ad hoc ZIP. Extract it and verify its signature, version, build, resources and executable architecture. Publish a GitHub **prerelease** with release notes, the exact ZIP and checksum. Keep the last stable version marked Latest. Never place an ad hoc build on the automatic installation feed. The preview flag allows a final stable release with the same marketing version to be offered.
+
+## Signed distribution
+
+The distribution script pins [Sparkle 2.11.0](https://sparkle-project.org/documentation/) and checks its archive digest. Use `bash Scripts/release.sh --check` for the compile and link check. This produces no installable release. The normal local package has no Sparkle dependency.
+
+1. On a trusted release Mac, prepare a Developer ID Application identity, an Apple notarytool Keychain profile and a persistent Sparkle EdDSA key. Use the pinned Sparkle generate_keys utility for the first setup, back up the private key securely and retain it across updates. Only the public key goes in the app.
+2. Set `DEVELOPER_ID` and `NOTARY_PROFILE` to the identity and profile names. Run `bash Scripts/release.sh`. The script signs the embedded helpers, framework and app with the hardened runtime, submits for notarisation, staples and validates, then creates the final ZIP and signed feed. No credentials belong in the repository. The full signing path needs a real identity and a rehearsal.
+3. Review the ZIP, signed text notes and appcast in the printed public directory. Confirm the bundle ID, build, minimum OS, signature and HTTPS asset URLs. Check the extracted app with codesign and Gatekeeper on a clean Mac. Test upgrade from a prior signed build on an isolated feed. Check dismissal, failed downloads, offline retry, playback, library migration and paused recovery. Do not publish on a failed rehearsal.
+4. Upload the signed files together to a draft release tagged `vVERSION`, with `Scarrlett-VERSION.zip` and `appcast.xml`. Publish as Latest only after the checks pass. The feed URL is `https://github.com/SirrCartierr/Scarrlett/releases/latest/download/appcast.xml`. Verify the downloaded bytes, redirects and update check on a previous installation. Keep earlier signed builds available. Use a higher build number for a corrective release.
+
+The 1.2.0 preview has no active signed installation feed. The signed and notarised process, including real replacement of an installed app, is unverified.

@@ -1,6 +1,6 @@
 # Using Scarrlett
 
-[Download Scarrlett 1.1.8](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.1.8) · [Back to the README](../README.md)
+[Scarrlett releases](https://github.com/SirrCartierr/Scarrlett/releases) · [Back to the README](../README.md)
 
 ## First listen
 
@@ -10,13 +10,37 @@
 4. Click the artwork, title or credits in the playback bar to open Now Playing. Use Artwork or Lyrics to switch views. Scarrlett remembers the view. Press Escape or click the down arrow to return. The microphone and ⌘L also open lyrics.
 5. Use the heart to save a recording with its cover in Liked Songs. Older likes from other services open a search for a matching recording. The sliders menu contains artwork, lyrics, timing and appearance preferences. Press ⇧⌘M for the mini player.
 
+## Your library in 1.2.0
+
+Open **More → Playlists**. Create a playlist here or choose **Add to Playlist** on a song. Pick an existing list or enter a new name. Choosing a song in a playlist plays it and queues the remaining songs. A track can appear more than once. Drag a handle onto a song to reorder or use Move Up and Move Down. Clear the filter before moving songs. The song menu also lets you set a cover. Use Select to copy several entries to another list or remove them. Undo is available until you close the library or make another removal.
+
+Choose **Save to Library** from a collection menu to bookmark albums, artists or public playlists. A bookmark opens the current online collection. A personal playlist holds the recordings you added.
+
+### Transfer without an account
+
+1. In **More → Playlists**, open the three-dot menu and choose **Export Library**. Keep the JSON file somewhere private.
+2. On your other Mac, open the same menu and choose **Import Backup**. Check the count and confirm Merge. Previously removed items stay removed.
+3. Compare your likes and playlist order before deleting any copies. CSV export is for reading individual playlists. Use JSON for restoration. Neither format contains audio.
+
+### Optional sign-in
+
+Until the Google provider is enabled, the Account sheet explains that saves stay on this Mac. Once access is enabled for testers, open **More → Account → Continue with Google**. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose whether to add your guest saves. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
+
+Use **Sync Now** and check the last successful sync. If you see edits waiting, keep the app open online. When both Macs edit the same item, choose which copy to keep. To continue on another Mac, sign in with the same Google account and wait for sync. Turn on the optional history and resume switches on each Mac where you want those features. Resuming a saved queue loads it paused.
+
+Sign out after the library has synced. Signing out removes this account’s local cache, returns to the guest library and leaves the cloud copy available. Local files and imported lyrics need to be transferred separately. See [Privacy](Privacy.md) for details.
+
+### Getting updates
+
+Version 1.1.8 has no update checker. Install a newer release manually once. In the 1.2 preview, use **More → Updates** to manage automatic checks or **Scarrlett → Check for Updates…** at any time. A rose dot on More points to a new stable ZIP. Choose **Remind Me Tomorrow** to wait. Friends receive notices after publication and the next successful check while the app is open. A source push alone does not trigger a notice.
+
 ## Queue and playback
 
 Open a song’s menu to choose Play Next or Add to Queue. Use ⌘U for the queue. Drag a handle onto another row to reorder, use the minus button to remove, or select a queued song to play it immediately. Starting an album or playlist replaces Up Next with the remaining tracks in that collection.
 
 Shuffle changes the remaining order. Turn it off to restore the original order of tracks still waiting. Repeat cycles through All, One and Off. Repeat takes priority over similar songs. Autoplay starts enabled for streaming, remembers its setting and fills the queue with similar music after manual selections. Switch it off to stop after the current queue finishes with Repeat off.
 
-Recent searches and listening history stay on this Mac. Scarrlett sends search terms, artist, collection and recording IDs to YouTube Music for results and related music. Personalisation uses local history and public recommendations. No Google sign-in is required.
+Search history stays on this Mac. Listening history stays local unless you enable account history sync. Scarrlett sends search terms, artist, collection and recording IDs to YouTube Music for results and related music. Personalisation uses local history and public recommendations. No Google sign-in is required.
 
 Scarrlett accesses public tracks without signing in and uses AVQueuePlayer to play audio from Google. This unofficial integration depends on YouTube's web service and can break if it changes. Some recordings require an account or are unavailable in your region. Search for another version if needed.
 
@@ -65,4 +89,4 @@ Standard LRC timestamps enable line following. Enhanced tags enable word highlig
 [00:02.00]Selepas hujan
 ```
 
-Imported lyrics are copied into `~/Library/Application Support/Scarrlett/Lyrics` using the video ID for streaming and a metadata hash for local files. Previous metadata-based imports remain readable. They take precedence over automatic matches. Import again to replace the saved copy. Preferences and timing offsets remain on the Mac.
+Imported lyrics are copied into `~/Library/Application Support/Scarrlett/Lyrics` using the video ID for streaming and a metadata hash for local files. Previous metadata-based imports remain readable. They take precedence over automatic matches. Import again to replace the saved copy. Guest preferences and timing offsets remain on this Mac. Accounts can sync saved styles and recording-specific offsets.

@@ -1,17 +1,35 @@
 import SwiftUI
 
 @main struct Scarrlett: App {
-  @State private var p = Player()
+  @State private var accounts=Accounts()
+  private var p:Player {accounts.player}
+  @State private var updates=Updates.shared
   var body: some Scene {
     Window("Scarrlett", id: "player") {
-      Deck(p: p).onAppear {
-        p.startClock()
+      Deck(p:p,accounts:accounts)
+        .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
+        .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
+        .sheet(isPresented:$accounts.accountOpen) {AccountPanel(accounts:accounts)}
+        .sheet(isPresented:$updates.panel) {UpdatePanel(model:updates)}
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+          accounts.sync()
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in p.savePosition() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in p.savePosition() }
+        .onAppear {
+        updates.start(accounts)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
       }
     }.windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 686)
+    .commands {
+      CommandGroup(after:.appInfo) {
+        Button("Check for Updates…"){updates.check(manual:true)}
+        Button("Account…"){accounts.accountOpen=true}.keyboardShortcut(",")
+      }
+    }
     Window("Mini Player", id: "mini") {
-      Mini(p: p)
+      Mini(p:p).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
     }.windowLevel(.floating).windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
   }
 }
@@ -50,6 +68,8 @@ private struct PlayBarBounds: PreferenceKey {
 
 struct Deck: View {
   let p: Player
+  var accounts:Accounts?=nil
+  private var updates:Updates {Updates.shared}
   private var d:Discovery { p.browser }
   @State private var options = false
   @State private var editor:StyleEdit?
@@ -86,11 +106,12 @@ struct Deck: View {
   func editLyrics() {
     closeSearch()
     options=false
-    if editor==nil { editor=StyleEdit(p.styles) }
+    if editor==nil {p.editingStyle=true; editor=StyleEdit(p.styles) }
   }
   func closeEditor(save: Bool) {
     editor?.finish(save:save)
-    editor=nil
+    editor=nil;p.editingStyle=false
+    if !save {p.restoreLibrary()}
   }
   func back() {
     if let edit=editor {
@@ -174,6 +195,13 @@ struct Deck: View {
           .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
           .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
         Menu {
+          Button("Account…",systemImage:"person.crop.circle"){accounts?.accountOpen=true}
+          Button("Playlists…",systemImage:"music.note.list"){p.showLibrary=true}
+          Button(updates.newer==nil ? "Updates…":"Update Available…",systemImage:"arrow.down.circle"){updates.panel=true}
+          if let data=p.library.defaults.data(forKey:"lastQueue.120"),let point=try? JSONDecoder().decode(ResumePoint.self,from:data) {
+            Button("Restore Last Queue"){p.restorePosition(point)}
+          }
+          Divider()
           Button("Mini player",systemImage:"pip") { openWindow(id:"mini") }.keyboardShortcut("m",modifiers:[.command,.shift])
           Button("Open audio or playlist…",systemImage:"folder",action:openFiles).keyboardShortcut("o")
           if !p.tracks.isEmpty { Button("Export playlist…",action:p.save) }
@@ -181,7 +209,9 @@ struct Deck: View {
           Button("Local files") { if p.tracks.isEmpty { openFiles() } else { select("Local") } }
           Button("Preview") { select("Preview") }
         } label:{ Image(systemName:"ellipsis") }
-          .menuIndicator(.hidden).fixedSize().help("More").buttonStyle(.glass).controlSize(.large)
+          .menuIndicator(.hidden).fixedSize().help(updates.newer==nil ? "More":"Scarrlett update available").buttonStyle(.glass).controlSize(.large)
+          .accessibilityLabel(updates.newer==nil ? "More":"Scarrlett update available")
+          .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(.pink).frame(width:7,height:7).allowsHitTesting(false)}}
       }.frame(width:w,height:44)
     }.frame(height:44).zIndex(3)
   }
@@ -318,6 +348,10 @@ struct Deck: View {
     }
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
+    .sheet(isPresented:Binding(get:{p.showLibrary},set:{p.showLibrary=$0})){MyLibrary(p:p)}
+    .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}
+    .onChange(of:look){_,new in p.library.edit([.preference("look",new.rawValue)])}
+    .onChange(of:lyrics){_,new in p.library.edit([.preference("lyricsVisible",String(new))])}
   }
 }
 

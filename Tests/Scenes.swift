@@ -48,6 +48,7 @@ import SwiftUI
     p.browser.select(.player)
     pause(0.42)
     p.seek(10.1)
+    try shot("mini",Mini(p:p),490,98)
     #if BASE
     try shot("03-before",Deck(p:p))
     #else

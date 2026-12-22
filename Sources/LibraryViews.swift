@@ -24,6 +24,7 @@ struct AddActions:View {
   let p:Player
   let track:LikedTrack
   var body:some View {
+    PlaylistAction(player:p,track:track)
     Button("Play Next",systemImage:"text.insert") { p.enqueue(track,first:true) }
     Button("Add to Queue",systemImage:"text.append") { p.enqueue(track) }
       .disabled(p.upcoming.contains { $0.queueID == track.queueID })
@@ -109,7 +110,7 @@ struct CoverCard:View {
       .onHover { hover = $0 }.animation(reduced ? nil:.easeOut(duration:0.18),value:hover)
       .contextMenu {
         Button("Play",systemImage:"play.fill") { p.browser.playCard(card,player:p) }
-        if let t = card.track { AddActions(p:p,track:t) }
+        if let t = card.track { AddActions(p:p,track:t) } else {PinAction(player:p,card:card)}
       }
   }
 }
@@ -222,6 +223,14 @@ struct DetailView:View {
         }
         Text(page.detail.title).font(.title.bold()).lineLimit(1)
         Spacer()
+        if case .collection(let card)=page.detail {
+          Menu {
+            PinAction(player:p,card:card)
+            if let songs=page.sections.first?.cards.songs,!songs.isEmpty {
+              Button("Save Songs to Playlist…"){p.addSelection=songs.compactMap(SavedRecording.init)}
+            }
+          } label:{Image(systemName:"ellipsis")}.menuIndicator(.hidden).fixedSize().help("Collection options")
+        }
         if page.fetching { ProgressView().controlSize(.small) }
         if collection, let songs = page.sections.first?.cards.songs, let first = songs.first {
           Button("Play",systemImage:"play.fill") { p.browser.play(songs,at:first,player:p) }.buttonStyle(.glassProminent)
@@ -351,6 +360,7 @@ struct QueuePanel:View {
           return true
         } isTargeted:{ over in target = over ? item.queueID:nil }
         .contextMenu {
+          PlaylistAction(player:p,track:item)
           Button("Play Next") { p.enqueue(item,first:true) }
           Button("Remove") { p.removeQueued(item) }
         }
@@ -361,6 +371,11 @@ struct QueuePanel:View {
       HStack {
         Text("Queue").font(.title2.bold())
         Spacer()
+        if p.streaming,let current=p.current {
+          Button("Save Queue as Playlist",systemImage:"text.badge.plus"){
+            p.addSelection=([current]+p.upcoming).compactMap(SavedRecording.init)
+          }.labelStyle(.iconOnly).help("Save Queue as Playlist")
+        }
         if p.streaming && (!p.upcoming.isEmpty || !p.suggested.isEmpty) {
           Button("Clear",action:p.clearQueue).buttonStyle(.plain).foregroundStyle(.secondary)
         }
