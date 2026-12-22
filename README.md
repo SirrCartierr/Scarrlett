@@ -14,7 +14,7 @@ A native music player for **Apple silicon Macs running macOS 26 or later**. Sear
 
 - **Your playlists.** Open **More → Playlists** or choose **Add to Playlist** on a song. Reorder tracks, include repeats, pick a cover and keep albums, artists and public playlists together.
 - **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
-- **Optional accounts.** The preview includes the Google sign-in screen and private Scarrlett sync code. Provider setup and live testing are pending. For now, local saves and backup transfers work without signing in.
+- **Optional accounts.** Google sign-in is configured for testing. Open **More → Account** to save your Scarrlett library. Keep a JSON backup while we verify real sign-in and recovery on a second Mac. Public playback and local playlists work without an account.
 - **Update reminders.** Once you install this preview, Scarrlett checks GitHub daily for stable releases. A small dot on **More** lets you review a new version after your song ends. Installation is manual in this preview.
 
 [What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
@@ -57,6 +57,6 @@ With Xcode 26 or later installed, open `Scarrlett.xcodeproj`, select the **Scarr
 bash package.sh GCC_GENERATE_DEBUGGING_SYMBOLS=NO
 ```
 
-The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build adds Sparkle.  Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
+The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build adds Sparkle. Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
 [Testing and diagnostics](Tests/README.md) · [Report an issue](https://github.com/SirrCartierr/Scarrlett/issues)

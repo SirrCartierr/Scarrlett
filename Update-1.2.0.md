@@ -7,7 +7,7 @@ Make a playlist from the queue, keep different performances of the same song, an
 - **More → Playlists** lets you create, filter, play, shuffle, rename, duplicate and export personal playlists. Drag songs to change their order or use Move Up and Move Down. You can add the same track twice. Use Undo in the same sheet to recover the last removal.
 - **Save to Library** bookmarks an album, artist or public playlist. Open **Liked Songs** for your hearts or use its music list button to see other collections.
 - **Export Library** creates a JSON copy of transferable saves. **Import Backup** adds missing items and keeps existing choices and removals. A playlist CSV is a readable list of songs.
-- **More → Account** shows whether Google sign-in is available. The preview includes account storage, offline edits, conflict choices and optional history and playback position sync. Google access still needs provider setup and a live round trip on two Macs. Until then, use JSON to move your library. This login is only for Scarrlett.
+- **More → Account** shows whether Google sign-in is available. The preview includes account storage, offline edits, conflict choices and optional history and playback position sync. Google sign-in is configured in testing mode. Keep a JSON backup until real sign-in and restore on two Macs have been verified. This login is only for Scarrlett.
 - **More → Updates** checks for a newer stable Mac release. A rose dot appears when one is available. Choose a release or ask for a reminder tomorrow. The preview also recognises the final 1.2.0 release.
 - The new black and red spider lily appears on the app icon. The waveform, glass controls, moving background, queue, transport and lyrics stay in their familiar places.
 
