@@ -2,7 +2,7 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download 1.1.8 stable](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · **[Try 1.2.0 preview](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.2.0-beta.1)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.2.0.md)
+**[Download 1.1.8 stable](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · **[Try 1.2.0 preview](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.2.0-beta.2)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.2.0.md)
 
 ![Scarrlett showing After Rain in Now Playing, with rose word highlights, album artwork and a glass playback bar](Docs/now-playing.jpg)
 
@@ -14,7 +14,7 @@ A native music player for **Apple silicon Macs running macOS 26 or later**. Sear
 
 - **Your playlists.** Open **More → Playlists** or choose **Add to Playlist** on a song. Reorder tracks, include repeats, pick a cover and keep albums, artists and public playlists together.
 - **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
-- **Optional accounts.** Google sign-in is configured for testing. Open **More → Account** to save your Scarrlett library. Keep a JSON backup while we verify real sign-in and recovery on a second Mac. Public playback and local playlists work without an account.
+- **Optional accounts.** Google sign-in is configured for testing. Use preview 2 (build 19) or later for the fix to a crash when Safari returned to the app. Open **More → Account** to save your Scarrlett library. Keep a JSON backup while we verify real sign-in and recovery on a second Mac. Public playback and local playlists work without an account.
 - **Update reminders.** Once you install this preview, Scarrlett checks GitHub daily for stable releases. A small dot on **More** lets you review a new version after your song ends. Installation is manual in this preview.
 
 [What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)

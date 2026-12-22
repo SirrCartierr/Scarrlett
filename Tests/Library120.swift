@@ -60,6 +60,22 @@ import SwiftUI
     let other=CollectionStore(directory:root.appending(path:"other"),defaults:defaults,owner:UUID())
     precondition(other.values.isEmpty && other.cursor==0)
     print("PASS migration, recording identity, duplicate playlist entries, order, backups, isolation, relaunch, conflicts and removals")
+    var callbackReceived=false
+    let endpoint=URL(string:Cloud.callback+"?code=sample")!
+    let callback=LoginWindow.completion { url in
+      MainActor.assertIsolated()
+      callbackReceived=(url==endpoint)
+    }
+    DispatchQueue(label:"scarrlett.test.authentication.reply").async {
+      dispatchPrecondition(condition:.notOnQueue(.main))
+      callback(endpoint,nil)
+    }
+    let deadline=Date().addingTimeInterval(3)
+    while !callbackReceived && Date()<deadline {
+      RunLoop.main.run(until:Date().addingTimeInterval(0.01))
+    }
+    precondition(callbackReceived)
+    print("PASS background authentication reply delivered on the main actor")
     let ok=try Cloud.code(URL(string:Cloud.callback+"?code=sample")!)
     precondition(ok=="sample")
     for bad in ["https://oauth/return?code=sample",Cloud.callback+"?code=x&code=y",Cloud.callback+"?code=x#fragment",Cloud.callback+"?error=cancel"] {

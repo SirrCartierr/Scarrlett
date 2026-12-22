@@ -1,6 +1,8 @@
-# Scarrlett 1.2.0 preview
+# Scarrlett 1.2.0 preview 2
 
-**Build 18 · 22 December 2026 · Apple silicon · macOS 26 or later**
+**Build 19 · 22 December 2026 · Apple silicon · macOS 26 or later**
+
+**Upgrading from preview 1?** Download this ZIP manually. Build 18 could quit after Google approved sign-in. Build 19 handles Safari’s reply on the main thread and ignores late or duplicate callbacks. Sign in again to complete the session.
 
 Make a playlist from the queue, keep different performances of the same song, and take a copy of your library to another Mac. Scarrlett still opens directly to music.
 

@@ -19,6 +19,10 @@ Build 18 passed the local library, rendering, regression and queue checks. The f
 2. In a test database use the same rollback-only transaction and temporary authenticated user pattern as [SyncIsolation.sql](SyncIsolation.sql). Pass the fixture’s `since` and `edits` to `public.scarrlett_sync_v1`. With the same test identity, pull from cursor zero with an empty edit array. Capture just the returned object containing changes and conflicts in `.build/restore.json`. Roll back the transaction.
 3. Run `bash Tests/cloud.sh restore < .build/restore.json`. It must recover the playlist and both copies of the same recording in order, a like, a dislike, the saved style, offset and autoplay setting. Use [SyncPaging.sql](SyncPaging.sql) for the separate pagination test.
 
+### Build 19 sign-in fix
+
+The first preview assumed the browser reply ran on the UI thread. A real Safari reply arrived on a background queue, and the app exited before exchanging the authorization code. Build 19 forwards the result to the main actor, checks the active attempt and completes the login once. The Library120 regression test delivers the reply from a separate queue and asserts main-actor handling. Re-run the browser flow after updating. Google must return to the app, the session must be stored, and a second clean profile must restore the same library before marking live account recovery verified.
+
 ## Playback and lyric tests
 
 Run `bash Tests/run.sh` for rendering at five window widths, lyric parsing and timing, local playback, artwork, navigation and queue checks. Run `bash Tests/live.sh` for an online test with muted playback. It requests public catalog data, audio and lyrics from the enabled online sources. It uses a temporary cover directory and a separate likes store. It seeks near the end of recordings to check automatic transitions, Repeat One and stopping with Autoplay off.

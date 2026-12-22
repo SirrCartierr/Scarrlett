@@ -104,7 +104,29 @@ enum Credential {
   }
 }
 @MainActor final class LoginWindow:NSObject,ASWebAuthenticationPresentationContextProviding {
-  var web:ASWebAuthenticationSession?
+  private var web:ASWebAuthenticationSession?
+  private var attempt:UUID?
+  private var waiting:CheckedContinuation<URL,Error>?
+
+  // Safari may finish on its XPC queue. Never infer MainActor isolation on
+  // this Objective-C callback. Move only the URL to the active login task.
+  nonisolated static func completion(_ receive:@escaping @MainActor @Sendable (URL?)->Void)
+    -> @Sendable (URL?,Error?)->Void {
+    { @Sendable url,_ in
+      Task { @MainActor in receive(url) }
+    }
+  }
+  private func finish(_ id:UUID,url:URL?,error:Error=CancellationError()) {
+    guard attempt==id,let pending=waiting else{return}
+    attempt=nil;waiting=nil;web=nil
+    if let url {pending.resume(returning:url)}
+    else {pending.resume(throwing:error)}
+  }
+  func cancel() {
+    guard let attempt else{return}
+    web?.cancel()
+    finish(attempt,url:nil)
+  }
   func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
     NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
   }
@@ -112,20 +134,21 @@ enum Credential {
     guard web==nil else{throw StoreFailure.invalid}
     guard try await Cloud.googleEnabled() else{throw StoreFailure.noConfig}
     let verifier=try Cloud.verifier()
+    let id=UUID()
     let timeout=Task { @MainActor [weak self] in
       try? await Task.sleep(for:.seconds(300))
-      if !Task.isCancelled {self?.web?.cancel()}
+      if !Task.isCancelled,self?.attempt==id {self?.cancel()}
     }
-    defer {timeout.cancel();web=nil}
+    defer {timeout.cancel()}
     let returned:URL=try await withCheckedThrowingContinuation { continuation in
-      let auth=ASWebAuthenticationSession(url:Cloud.loginURL(verifier),callback:.customScheme("com.sirrcartierr.scarrlett")) { url,error in
-        if let url {continuation.resume(returning:url)}
-        else {continuation.resume(throwing:CancellationError())}
-      }
+      attempt=id;waiting=continuation
+      let callback=Self.completion { [weak self] url in self?.finish(id,url:url) }
+      let auth=ASWebAuthenticationSession(url:Cloud.loginURL(verifier),
+        callback:.customScheme("com.sirrcartierr.scarrlett"),completionHandler:callback)
       auth.presentationContextProvider=self
       auth.prefersEphemeralWebBrowserSession=true
       web=auth
-      if !auth.start(){continuation.resume(throwing:StoreFailure.invalid)}
+      if !auth.start() {finish(id,url:nil,error:StoreFailure.invalid)}
     }
     timeout.cancel()
     try Task.checkCancellation()
@@ -182,7 +205,7 @@ enum Credential {
     busy=true;note=""
     let mark=generation
     work=Task {
-      defer {login.web=nil;if generation==mark{busy=false}}
+      defer {if generation==mark{busy=false}}
       do {
         let fresh=try await login.authenticate()
         guard generation==mark,!Task.isCancelled else{return}
