@@ -97,6 +97,7 @@ import SwiftUI
     }
     precondition(PublishedVersion.newest([publication("v1.10.0")],after:"1.2.0")=="1.10.0")
     precondition(PublishedVersion.newest([publication("v1.2.0")],after:"1.2.0-beta.4")=="1.2.0")
+    precondition(PublishedVersion.newest([publication("v1.2.0-beta.5",false,true)],after:"1.2.0-beta.4")=="1.2.0-beta.5")
     let previews = [publication("v1.2.0-beta.10",false,true),publication("v1.2.0-beta.9",false,true),
                     publication("v1.3.0-beta.1",false,true,false),publication("v1.3.0-beta.2",true,true),
                     publication("v1.3.0-beta.3"),publication("v1.3.0-beta.4/other",false,true)]
@@ -194,7 +195,18 @@ import SwiftUI
     defaults.set(true,forKey:"syncHistory")
     precondition(second.data(forKey:"profile.photo")==nil && second.string(forKey:"profile.name")==nil)
     precondition(ProfileEditor.thumbnail(root.appending(path:"missing.jpg"))==nil)
+    defaults.set(true,forKey:"profile.pending")
+    let request=ProfileRequest(defaults)
+    precondition(request.expected==0 && request.display_name=="Rose" && request.photo==avatar)
+    let profileReply=RemoteProfile(revision:1,name:"Rose",photo:avatar,accepted:true)
+    precondition(profileReply.valid)
+    profileReply.apply(to:second)
+    precondition(ProfileRequest(second).expected==nil && second.data(forKey:"profile.photo")==avatar)
+    precondition(!RemoteProfile(revision:2,name:"Rose",photo:Data([1,2]),accepted:true).valid)
+    defaults.set(false,forKey:"profile.pending")
     defaults.removeObject(forKey:"profile.photo")
+    try shot(Deck(p:player,accounts:accounts).defaultAppStorage(defaults),"profile-button",1060,686)
+    defaults.set(root.path,forKey:"offlineFolder")
     for page in SettingsPage.allCases {
       accounts.settingsPage=page
       try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-"+page.rawValue,960,680)
@@ -208,6 +220,32 @@ import SwiftUI
     try shot(ProfileEditor(name:"Rose",photo:avatar,save:{_,_ in preconditionFailure()}),"editor",350,310)
     accounts.session=nil
     try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"profile-guest",960,680)
+    let audio=root.appending(path:"fixture.wav")
+    try PreviewSong.audio().write(to:audio)
+    player.tracks=[audio,audio]
+    defaults.set(true,forKey:"normalize")
+    defaults.set(3.0,forKey:"bass")
+    let start=Date()
+    for fade in [0.0,1.0] {
+      defaults.set(fade,forKey:"fade")
+      player.index=0
+      player.select("Local")
+      player.control(.volume(0))
+      player.seek(player.duration-1.4)
+      player.control(.toggle)
+      let end=Date().addingTimeInterval(3)
+      while Date()<end && player.index==0 {
+        player.tick()
+        RunLoop.main.run(until:Date().addingTimeInterval(0.025))
+      }
+      precondition(player.index==1 && player.playing && player.audio?.volume==0)
+      if fade>0 {precondition(player.time>0.35)}
+      player.control(.toggle)
+      player.seek(1)
+      precondition(!player.playing && player.time==1)
+      player.stop()
+    }
+    print("PASS muted local handoffs, seek and pause in",Date().timeIntervalSince(start))
     print("PASS settings routing, profile counts and presentation")
     let updates=Updates()
     updates.newer="1.3.0"

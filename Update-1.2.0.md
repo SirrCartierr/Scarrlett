@@ -1,4 +1,23 @@
-# Scarrlett 1.2.0 preview 4
+# Scarrlett 1.2.0 Preview 5
+
+**Build 22 · Apple silicon · macOS 26 or later**
+
+Click your avatar or choose **More → Profile & Settings**. Press **⌘,** to open General and **/** to find a setting.
+
+- Personalize your display name and photo. Saving while signed in syncs both across Macs. Your guest profile stays local. See your listening time and favourite artists based on liked songs.
+- Choose your opening tab, launch at login, English or partial Bahasa Melayu, custom themes, accent colour and mini player width and floating behaviour.
+- Try crossfade, a three-band equalizer and sampled level normalization for local mono and stereo audio. Gapless preparation depends on format and network availability. Choose autoplay and a preferred streaming quality.
+- Manage your own offline audio files under Downloads. Clear cached lyric lookups or inspect diagnostics under Advanced.
+
+### Installation
+
+Back up your library and keep a copy of your current app. Download **Scarrlett-1.2.0.zip**, quit Scarrlett, unzip and replace the previous application. Preview 4 can announce this release. Earlier builds require a manual download. This preview is ad hoc signed and has no Apple notarisation. Gatekeeper may block it. The stable channel stays on 1.1.8.
+
+Google access is still in testing. Interactive Google sign-in, two-Mac recovery and an in-place installation over preview 4 have not been verified for build 22.
+
+[User guide](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Guide.md) · [Privacy](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Privacy.md)
+
+## Preview 4
 
 **Build 21 · 27 December 2026 · Apple silicon · macOS 26 or later**
 

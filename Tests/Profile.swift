@@ -56,8 +56,10 @@ import SwiftUI
     let display=screen == nil ? nil:host.displayLink(target:frames,selector:#selector(FrameCounter.frame(_:)))
     print("Display",screen?.localizedName ?? "-", "maxHz",screen?.maximumFramesPerSecond ?? 0,"modeHz",CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0)
     host.layoutSubtreeIfNeeded()
+    #if !OFFLINE
     await p.browser.discover()
     await p.browser.charts()
+    #endif
     try await Task.sleep(for:.seconds(3))
     let ram = megabytes()
     let start = now()
@@ -94,6 +96,7 @@ import SwiftUI
     }
     p.control(.toggle)
     fflush(nil)
+    #if !OFFLINE
     p.select("YouTube Music")
     p.control(.volume(0))
     p.autoplay = false
@@ -113,6 +116,7 @@ import SwiftUI
       print("Stream",track.queueID,"audio s",audio,"lyric s",lyric,p.sheet.credit,p.error)
       p.select("Local")
     }
+    #endif
   }
   static func scroll(_ view:NSView,delta:CGFloat) {
     if let scroll = view as? NSScrollView, let doc = scroll.documentView, doc.frame.height > scroll.frame.height {

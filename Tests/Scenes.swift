@@ -48,6 +48,12 @@ import SwiftUI
     p.browser.select(.player)
     pause(0.42)
     p.seek(10.1)
+    #if PREVIEW5
+    let account=Accounts(guest:p)
+    for width in [750,820,930,1096,1300] {
+      try shot("width-"+String(width),Deck(p:p,accounts:account),Double(width),520)
+    }
+    #endif
     try shot("mini",Mini(p:p),490,98)
     #if BASE
     try shot("03-before",Deck(p:p))

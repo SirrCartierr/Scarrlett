@@ -166,9 +166,60 @@ import UniformTypeIdentifiers
   var status = ""
   var sheet = LyricSheet() { didSet { sheetID = UUID(); locate() } }
   var offset = 0.0 { didSet { locate() } }
-  var tracks: [URL] = []
+  var tracks: [URL] = [] {didSet {if queuedLocal != nil {resetTransitions()}}}
   var index = 0
-  var audio: AVAudioPlayer?
+  var audio: (any FilePlayback)?
+  private var queuedLocal:LocalDeck?
+  private var overlap=0.0
+  func resetTransitions() {
+    queuedLocal?.stop()
+    queuedLocal=nil
+    audio?.volume=Float(volume)/100
+    cancelPreparation()
+  }
+  func applyEffects(){
+    (audio as? LocalDeck)?.configure(storage)
+    queuedLocal?.configure(storage)
+  }
+  private func transition(_ current:any FilePlayback) {
+    guard current is LocalDeck,source=="Local",!repeatOne,tracks.indices.contains(index+1) else {
+      if queuedLocal != nil {resetTransitions()}
+      return
+    }
+    let fade=storage.double(forKey:"fade")
+    let remain=current.duration-current.currentTime
+    if queuedLocal==nil,remain>0.08,remain<fade+2,
+       fade>0 || storage.object(forKey:"gapless") as? Bool != false,
+       let next=try? LocalDeck(tracks[index+1],storage) {
+      let remaining=current.duration-current.currentTime
+      overlap=max(0,min(fade,remaining-0.04,current.duration/2,next.duration/2))
+      next.volume=overlap>0 ? 0:Float(volume)/100
+      if next.start(after:max(0,remaining-overlap)){ queuedLocal=next }
+    }
+    if let next=queuedLocal,overlap>0 {
+      let ratio=Float(min(1,max(0,remain/overlap)))
+      current.volume=ratio*Float(volume)/100
+      next.volume=(1-ratio)*Float(volume)/100
+    }
+  }
+  func orderedStreams(_ result:TrackStreams)->TrackStreams {
+    guard storage.string(forKey:"quality")=="Data saver" else{return result}
+    return TrackStreams(files:result.files.reversed(),playlist:result.playlist)
+  }
+  @ObservationIgnored private var listeningSince:Double?
+  private func measureListening(){
+    let now=ProcessInfo.processInfo.systemUptime
+    defer {listeningSince=playing ? now:nil}
+    guard playing,let last=listeningSince,now-last<1,source != "Preview" else{return}
+    pendingSeconds += now-last
+    if pendingSeconds>=5 {flushListening()}
+  }
+  @ObservationIgnored private var pendingSeconds=0.0
+  func flushListening(){
+    guard pendingSeconds>0 else{return}
+    storage.set(storage.double(forKey:"listeningSeconds")+pendingSeconds,forKey:"listeningSeconds")
+    pendingSeconds=0
+  }
   var unison = UserDefaults.standard.bool(forKey: "unison") {
     didSet {
       UserDefaults.standard.set(unison, forKey: "unison")
@@ -361,6 +412,7 @@ import UniformTypeIdentifiers
     cancelPreparation()
     radio.replace([])
     history.removeAll()
+    resetTransitions();flushListening()
     audio?.pause()
     audio = nil
     playing = false
@@ -572,6 +624,7 @@ import UniformTypeIdentifiers
     }
   }
   func stop() {
+    resetTransitions();flushListening()
     browser.cancelPendingPlay()
     cancelRadio()
     cancelPreparation()
@@ -651,6 +704,7 @@ import UniformTypeIdentifiers
     }
     error = ""
     guard let audio else { return }
+    switch action {case .volume: break;default:resetTransitions()}
     switch action {
     case .toggle:
       if audio.isPlaying {
@@ -688,6 +742,7 @@ import UniformTypeIdentifiers
     }
   }
   func tick() {
+    measureListening()
     if streaming {
       guard !asleep else {return}
       guard let stream else {
@@ -767,9 +822,15 @@ import UniformTypeIdentifiers
     if let audio {
       if audio.isPlaying {
         time = audio.currentTime
+        transition(audio)
       } else {
         playing = false
         time = audio.duration
+        if let ready=queuedLocal,tracks.indices.contains(index+1),ready.url==tracks[index+1],!repeatOne {
+          queuedLocal=nil
+          load(index+1,preparedFile:ready)
+          return
+        }
         if source == "Preview" || repeatOne {
           if loop {
             seek(0)
@@ -781,8 +842,9 @@ import UniformTypeIdentifiers
       }
     }
   }
-  func load(_ i: Int, start: Bool = true) {
+  func load(_ i: Int, start: Bool = true,preparedFile:LocalDeck?=nil) {
     guard tracks.indices.contains(i) else { return }
+    resetTransitions()
     audio?.stop()
     playing = false
     audio = nil
@@ -791,7 +853,10 @@ import UniformTypeIdentifiers
     replace(nil)
     let url = tracks[i]
     do {
-      let file = try AVAudioPlayer(contentsOf: url)
+      let file:any FilePlayback
+      if let preparedFile {file=preparedFile}
+      else if let deck=try? LocalDeck(url,storage){file=deck}
+      else {file=try AVAudioPlayer(contentsOf:url)}
       audio = file
       replace(
         SongInfo(
@@ -809,7 +874,11 @@ import UniformTypeIdentifiers
           }
         }
       }
-      if start { control(.toggle) }
+      if preparedFile != nil {
+        file.volume=Float(volume)/100
+        playing=true
+        time=file.currentTime
+      } else if start { control(.toggle) }
     } catch { self.error = "Cannot play " + url.lastPathComponent }
   }
   func openFiles() {
@@ -1151,7 +1220,7 @@ extension Player {
         resolver=nil
         mark("resolved")
         needsRefresh=false
-        alternativesForPlayback=result.files
+        alternativesForPlayback=orderedStreams(result).files
         playlist=result.playlist
         startAvailableStream()
       } catch {
@@ -1346,8 +1415,9 @@ extension Player {
     candidate.worker=Task(priority:.utility) { [weak self,weak candidate] in
       guard let candidate else { return }
       do {
-        let streams=try await candidate.lookup.value
+        let resolved=try await candidate.lookup.value
         guard let self,self.prepared === candidate,self.selectionID==candidate.request,!Task.isCancelled else { return }
+        let streams=self.orderedStreams(resolved)
         candidate.streams=streams
         guard candidate.usable(at:self.streamDate()) else {self.failedPreparation(candidate);return}
         guard let source=streams.files.first else { return }
@@ -1364,7 +1434,7 @@ extension Player {
         }
         let item=loader.item()
         item.preferredForwardBufferDuration=3
-        if let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
+        if self.storage.object(forKey:"gapless") as? Bool != false,let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
           candidate.item=item
           engine.actionAtItemEnd = .advance
           engine.insert(item,after:engine.currentItem)
@@ -1379,5 +1449,121 @@ extension Player {
     retryAt=ProcessInfo.processInfo.systemUptime+Double(preparationTries)*1.5
     mark("prepare retry")
     cancelPreparation()
+  }
+}
+
+@MainActor protocol FilePlayback:AnyObject {
+  var isPlaying:Bool {get}
+  var duration:Double {get}
+  var currentTime:Double {get set}
+  var volume:Float {get set}
+  func play()->Bool
+  func pause()
+  func stop()
+}
+extension AVAudioPlayer:FilePlayback {}
+
+// Each local deck has an independent gain stage so overlapping tracks can fade.
+@MainActor final class LocalDeck:FilePlayback {
+  let url:URL
+  private let engine=AVAudioEngine()
+  private let node=AVAudioPlayerNode()
+  private let eq=AVAudioUnitEQ(numberOfBands:3)
+  private let file:AVAudioFile
+  private var base=0.0
+  private var gain:Float=0
+  private var normalized=false
+  private var measuring=false
+  private var adjustment:Float=0
+  private var generation=UUID()
+  private(set) var isPlaying=false
+  var volume:Float {get{node.volume} set{node.volume=newValue}}
+  var duration:Double {Double(file.length)/file.processingFormat.sampleRate}
+  var currentTime:Double {
+    get {
+      guard isPlaying,let time=node.lastRenderTime,let elapsed=node.playerTime(forNodeTime:time) else{return base}
+      return min(duration,base+max(0,Double(elapsed.sampleTime)/elapsed.sampleRate))
+    }
+    set {
+      let resume=isPlaying
+      stop()
+      base=min(duration,max(0,newValue))
+      if resume {_=play()}
+    }
+  }
+  init(_ url:URL,_ defaults:UserDefaults)throws {
+    self.url=url
+    file=try AVAudioFile(forReading:url)
+    let format=file.processingFormat
+    guard file.length>0,file.length<Int64(UInt32.max),format.channelCount<=2 else {throw CocoaError(.fileReadUnsupportedScheme)}
+    engine.attach(node);engine.attach(eq)
+    engine.connect(node,to:eq,format:format)
+    engine.connect(eq,to:engine.mainMixerNode,format:format)
+    for (index,band) in eq.bands.enumerated(){
+      band.filterType = .parametric
+      band.frequency=min([100,1000,8000][index],Float(format.sampleRate)*0.42)
+      band.bandwidth=1.6
+      band.bypass=false
+    }
+    configure(defaults)
+    engine.prepare()
+  }
+  func configure(_ d:UserDefaults){
+    for (i,key) in ["bass","mid","treble"].enumerated(){
+      eq.bands[i].gain=Float(max(-12,min(12,d.double(forKey:key))))
+    }
+    adjustment=max(0,eq.bands.map(\.gain).max() ?? 0)
+    normalized=d.bool(forKey:"normalize")
+    applyGain()
+    if normalized && !measuring {
+      measuring=true
+      let path=url
+      Task { [weak self] in
+        let gain=await Task.detached(priority:.utility){Self.level(path)}.value
+        self?.gain=gain;self?.applyGain()
+      }
+    }
+  }
+  private func applyGain(){eq.globalGain=(normalized ? gain:0)-adjustment}
+  nonisolated static func level(_ url:URL)->Float {
+    guard let file=try? AVAudioFile(forReading:url),
+          let buffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:8192) else{return 0}
+    var energy=0.0,peak:Float=0,count=0
+    for i in 0..<32 {
+      file.framePosition=file.length*Int64(i)/32
+      guard (try? file.read(into:buffer)) != nil,let channels=buffer.floatChannelData else{break}
+      for c in 0..<Int(buffer.format.channelCount) {
+        for j in 0..<Int(buffer.frameLength) {
+          let v=channels[c][j]
+          energy+=Double(v*v);peak=max(peak,abs(v));count+=1
+        }
+      }
+    }
+    guard count>0,energy>0,peak>0 else{return 0}
+    return max(-18,min(6,-18-10*log10(Float(energy/Double(count))),-1-20*log10(peak)))
+  }
+  func play()->Bool {start(after:0)}
+  func start(after delay:Double)->Bool {
+    guard !isPlaying else{return true}
+    let frame=Int64(base*file.processingFormat.sampleRate)
+    guard frame<file.length else{return false}
+    do {try engine.start()} catch {return false}
+    let token=UUID()
+    generation=token
+    node.scheduleSegment(file,startingFrame:frame,frameCount:UInt32(file.length-frame),at:nil,completionCallbackType:.dataPlayedBack){[weak self] _ in
+      Task {@MainActor in
+        guard let self,self.generation==token else{return}
+        self.isPlaying=false;self.base=self.duration
+      }
+    }
+    isPlaying=true
+    if delay>0 {node.play(at:AVAudioTime(hostTime:mach_absolute_time()+AVAudioTime.hostTime(forSeconds:delay)))}
+    else {node.play()}
+    return true
+  }
+  func pause(){let t=currentTime;stop();base=t}
+  func stop(){
+    generation=UUID();isPlaying=false;base=0
+    node.stop();engine.stop()
   }
 }

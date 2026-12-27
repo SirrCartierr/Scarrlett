@@ -1,6 +1,6 @@
 # Your library and privacy
 
-Updated 22 December 2026 for the 1.2.0 preview.
+Updated for 1.2.0 preview 5.
 
 ## Listening without an account
 
@@ -8,7 +8,9 @@ You can listen as a guest. Your guest library, artwork, search history, local fi
 
 ## Optional account
 
-The optional display name and resized profile image stay in local preferences for each profile. They remain on the Mac after sign-out. Clear them in Edit Profile before signing out to remove them from those preferences.
+Guest profile details stay on this Mac. Saving a signed-in profile sends the display name and a resized JPEG to the Scarrlett Supabase project. The account’s other Macs can retrieve them. Clear the name, remove the photo and save to sync a blank profile. Profile details are separate from the library export. Signing out clears this account’s local preferences.
+
+Listening time is stored locally. Favourite artists are calculated from liked songs. Downloads copies your selected audio files into the folder you choose. The files remain there after sign-out and are accessible to anyone with access to that folder.
 
 Opening Account checks whether Google sign-in is enabled on the Scarrlett Supabase project. During testing, your browser handles Google authentication. Supabase receives the identity information returned by Google, including your email address and account identifier. The app uses the Supabase user ID to separate accounts. The local session is kept in macOS Keychain. Scarrlett never asks for your Google password or for access to your Gmail, Google Drive or private YouTube library.
 

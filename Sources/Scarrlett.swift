@@ -2,13 +2,15 @@ import SwiftUI
 
 @main struct Scarrlett: App {
   @Environment(\.openWindow) private var openWindow
+  @AppStorage("uiLanguage") private var language="system"
+  private var locale:Locale {language=="system" ? .current:Locale(identifier:language)}
   @State private var accounts=Accounts()
   private var p:Player {accounts.player}
   @State private var updates=Updates.shared
   var body: some Scene {
     Window("Scarrlett", id: "player") {
       Deck(p:p,accounts:accounts)
-        .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
+        .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
         .onChange(of:accounts.accountOpen,initial:true) {
           if accounts.accountOpen { openWindow(id:"settings"); accounts.accountOpen=false }
@@ -17,8 +19,8 @@ import SwiftUI
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
           accounts.sync()
         }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in p.savePosition() }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in p.savePosition() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in p.flushListening();p.savePosition() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in p.flushListening();p.savePosition() }
         .onAppear {
         updates.start(accounts)
         NSApp.setActivationPolicy(.regular)
@@ -32,7 +34,7 @@ import SwiftUI
       }
     }
     Window("Profile & Settings", id:"settings") {
-      AccountPanel(accounts:accounts).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
+      AccountPanel(accounts:accounts).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .frame(minWidth:410,minHeight:410)
     }.defaultSize(width:960,height:680).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
     .commands {
@@ -41,13 +43,15 @@ import SwiftUI
       }
     }
     Window("Mini Player", id: "mini") {
-      Mini(p:p).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
-    }.windowLevel(.floating).windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
+      Mini(p:p).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
+    }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
   }
 }
 
 struct Mini: View {
   let p: Player
+  @AppStorage("miniWidth") var miniWidth=490.0
+  @AppStorage("floating") var floating=true
   @AppStorage("look") var look = Look.original
   @Environment(\.openWindow) var openWindow
   var body: some View {
@@ -65,9 +69,17 @@ struct Mini: View {
       Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
         openWindow(id: "player")
       }.labelStyle(.iconOnly).buttonStyle(.glass)
-    }.padding(15).frame(width: 490, height: 98).background(Aura(p: p, look: look)).foregroundStyle(
+    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating)).background(Aura(p: p, look: look)).foregroundStyle(
       .white
     ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
+  }
+}
+
+private struct MiniLevel:NSViewRepresentable {
+  var floating:Bool
+  func makeNSView(context:Context)->NSView {NSView()}
+  func updateNSView(_ view:NSView,context:Context){
+    DispatchQueue.main.async {view.window?.level=floating ? .floating:.normal}
   }
 }
 
@@ -89,6 +101,7 @@ struct Deck: View {
   @State private var queue = false
   @State private var focus = false
   @FocusState private var typing:Bool
+  @AppStorage("profileAccent") private var profileAccent=0xff4278
   @AppStorage("profile.photo") private var profileData=Data()
   @AppStorage("lyricsVisible") private var lyrics = true
   @AppStorage("look") private var look = Look.original
@@ -179,7 +192,7 @@ struct Deck: View {
           HStack(spacing:6) {
             Image(systemName:dest.symbol)
               .foregroundStyle(dest == .library ? Color.pink : dest == .player ? Color(rgb:0xff6681) : .white)
-            if !compact { Text(dest.rawValue) }
+            if !compact { Text(LocalizedStringKey(dest.rawValue)) }
           }.font(.system(size:13,weight:.semibold))
             .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
             .padding(.vertical,9).padding(.horizontal,compact ? 13:10).contentShape(Capsule())
@@ -207,6 +220,15 @@ struct Deck: View {
         Button("Appearance and lyrics", systemImage: "slider.horizontal.3") { closeSearch(); options.toggle() }
           .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
           .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
+        if accounts != nil && w>=910 {
+          Button {
+            closeSearch()
+            accounts?.selectSettings(.profile)
+            openWindow(id:"settings")
+          } label:{
+            ProfileAvatar(data:profileData,size:28).overlay(Circle().stroke(Color(rgb:profileAccent),lineWidth:1.5))
+          }.buttonStyle(.plain).help("Profile").accessibilityLabel("Profile")
+        }
         Menu {
           Button {
             closeSearch()
@@ -368,7 +390,7 @@ struct Deck: View {
     }
   }
   var body:some View {
-    playerSurface.onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
+    playerSurface.tint(Color(rgb:profileAccent)).onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
     .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}

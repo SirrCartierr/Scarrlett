@@ -192,6 +192,25 @@ enum Credential {
   var player:Player
   var session:CloudSession?
   var accountOpen=false
+  var profileConflict:RemoteProfile?
+  var pendingProfile:Bool {store.defaults.bool(forKey:"profile.pending")}
+  func saveProfile(_ name:String,_ photo:Data) {
+    let d=store.defaults
+    d.set(name,forKey:"profile.name")
+    d.set(photo,forKey:"profile.photo")
+    if session != nil {
+      d.set(true,forKey:"profile.pending")
+      sync()
+    }
+  }
+  func resolveProfile(local:Bool){
+    guard let remote=profileConflict else{return}
+    let d=store.defaults
+    d.set(remote.revision,forKey:"profile.revision")
+    if !local {remote.apply(to:d)}
+    profileConflict=nil
+    sync()
+  }
   var settingsPage = SettingsPage.profile
   var settingsQuery = ""
   func selectSettings(_ page:SettingsPage) {
@@ -220,6 +239,11 @@ enum Credential {
     let local=preview ?? Self.make()
     guest=local;player=local
     if preview != nil {return}
+    defer {
+      if let tab=Destination(rawValue:store.defaults.string(forKey:"startup") ?? "Home"){
+        player.browser.select(tab)
+      }
+    }
     do {
       if let stored=try Credential.load() {
         session=stored
@@ -291,13 +315,26 @@ enum Credential {
           if page.changes.isEmpty && page.conflicts.isEmpty && !sent.isEmpty {throw StoreFailure.invalid}
         }
         player.restoreLibrary()
+        let defaults=db.defaults
+        let change=ProfileRequest(defaults)
+        let data=try await Cloud.request("/rest/v1/rpc/scarrlett_profile_v1",body:JSONEncoder().encode(change),token:auth.access_token)
+        guard generation==mark,!Task.isCancelled else{return}
+        let remote=try JSONDecoder().decode(RemoteProfile.self,from:data)
+        guard remote.valid else{throw StoreFailure.invalid}
+        if !remote.accepted && (remote.name != change.display_name || remote.photo != change.photo) {
+          profileConflict=remote
+          note="Profile changed on another Mac. Choose a version in Account & Sync."
+        } else if change == ProfileRequest(defaults) {
+          profileConflict=nil
+          if remote.revision>0 {remote.apply(to:defaults)}
+        }
         if db.pending.isEmpty && db.conflicts.isEmpty {lastSync=Date()}
         if !db.defaults.bool(forKey:"mergeReviewed"),!guest.library.transferable.isEmpty,
             (UserDefaults.standard.string(forKey:"guestClaim") ?? auth.user.id.uuidString)==auth.user.id.uuidString {
           mergePrompt=true
         }
         retry=0
-        schedule(seconds:db.pending.isEmpty ? 120:2)
+        schedule(seconds:db.pending.isEmpty && (!pendingProfile || profileConflict != nil) ? 120:2)
       } catch StoreFailure.expired {note="Sign in again to resume sync."}
       catch {note="Sync paused. Edits are saved on this Mac.";retry=min(7,retry+1);schedule(seconds:(1<<retry)+Int.random(in:1...4))}
     }
@@ -313,7 +350,7 @@ enum Credential {
   }
   func signOut(all:Bool=false) {
     guard let old=session,!busy else{return}
-    guard store.pending.isEmpty,store.conflicts.isEmpty else{note="Sync or resolve your pending changes before signing out.";return}
+    guard !pendingProfile,store.pending.isEmpty,store.conflicts.isEmpty else{note="Sync or resolve your pending changes before signing out.";return}
     busy=true;note=""
     let account=store
     work=Task {
@@ -329,11 +366,41 @@ enum Credential {
         try Credential.save(nil)
         generation=UUID();debounce?.cancel();account.changed=nil;player.detach()
         account.defaults.removePersistentDomain(forName:"com.sirrcartierr.scarrlett."+old.user.id.uuidString)
-        session=nil;mergePrompt=false;lastSync=nil
+        session=nil;profileConflict=nil;mergePrompt=false;lastSync=nil
         player=guest;busy=false
         do {try FileManager.default.removeItem(at:account.directory)}
         catch {note="Signed out. Local cached files could not be fully removed."}
       } catch {busy=false;note="Couldn’t clear the session from Keychain."}
     }
+  }
+}
+
+struct ProfileRequest:Encodable,Equatable {
+  let expected:Int?
+  let display_name:String?
+  let photo:Data?
+  init(_ d:UserDefaults){
+    let push=d.bool(forKey:"profile.pending")
+    expected=push ? d.integer(forKey:"profile.revision"):nil
+    display_name=push ? (d.string(forKey:"profile.name") ?? ""):nil
+    photo=push ? (d.data(forKey:"profile.photo") ?? Data()):nil
+  }
+}
+struct RemoteProfile:Decodable {
+  let revision:Int,name:String,photo:Data,accepted:Bool
+  var valid:Bool {
+    guard revision>=0,name.count<=60,photo.count<=300000 else{return false}
+    if photo.isEmpty {return true}
+    guard let src=CGImageSourceCreateWithData(photo as CFData,nil),
+          CGImageSourceGetCount(src)==1,
+          let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
+          let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int else{return false}
+    return (1...384).contains(w) && (1...384).contains(h)
+  }
+  func apply(to d:UserDefaults){
+    d.set(name,forKey:"profile.name")
+    d.set(photo,forKey:"profile.photo")
+    d.set(revision,forKey:"profile.revision")
+    d.set(false,forKey:"profile.pending")
   }
 }

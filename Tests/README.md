@@ -2,6 +2,12 @@
 
 Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the earlier release.
 
+## 1.2.0 preview 5 · build 22
+
+The debug and release targets compiled. The extracted arm64 ZIP passed strict ad hoc signature verification and contains the preview 5 flag, macOS 26 minimum, icons and English and Malay strings. The standard playback and lyrics suite passed. The Library120 harness covers profile serialization, image checks, settings routing, update eligibility, isolation and muted local crossfade and gapless handoffs. The profile RPC passed a rolled-back two-owner write, conflict and isolation check. Google provider availability was confirmed. Interactive Google login, live account switching, two-Mac recovery, login at startup and an in-place upgrade remain unverified.
+
+Use the scene harness with `-DOFFLINE -DPREVIEW5` for the five player widths. Build 22 kept the mini player unchanged and the four lyric boundary checks showed no unexpected changes. The avatar intentionally changes the wide header. A muted offline debug run of Profile with `-DOFFLINE` recorded 20 tab switches and 480 updates with no playback stops. UI work took 23.4 ms at p95 and up to 88.8 ms. This run measured local preview playback on one Mac and does not establish streaming or release-build performance.
+
 ## 1.2.0 preview checks
 
 Use isolated test profiles and synthetic music metadata. Never use a listener’s library for an upgrade test.

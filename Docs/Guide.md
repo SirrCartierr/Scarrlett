@@ -2,11 +2,19 @@
 
 [Scarrlett releases](https://github.com/SirrCartierr/Scarrlett/releases) · [Back to the README](../README.md)
 
-## Profile & Settings (source builds after preview 4)
+## Profile & Settings (preview 5)
 
-Choose **More → Profile & Settings** to see your library counts. Select a count to open that Library tab. **Edit Profile** saves a display name and a resized copy of a picture on this Mac. Guest and signed-in profiles have separate settings. Clear the name or remove the photo and save to restore the defaults.
+Choose **More → Profile & Settings** to see your library counts. Select a count to open that Library tab. **Edit Profile** saves your display name and a resized image. Guest edits stay on this Mac. Saving while signed in syncs both fields to your account. A previous local profile is uploaded only when you save it. Guest and signed-in profiles have separate settings. Clear the name or remove the photo and save to restore the defaults.
 
 Press **⌘,** to open General. Press **/** in the settings window to search, then use the arrow keys and Return to jump to a result. Narrow windows have a section picker instead of the sidebar. **Account & Sync** manages sign-in, guest saves and sync conflicts. **Privacy & Data** controls history and resume sync and includes library export.
+
+**General** selects the opening tab, launch at login and interface language. English and a partial Bahasa Melayu translation are available. **Appearance** saves named combinations of style, brightness, motion and accent. Under **Mini Player**, adjust the width and whether the window floats.
+
+**Downloads** copies files you select to your chosen folder and never overwrites existing files. Choose an item to play or reveal it in Finder to manage it. **Advanced** shows app and library diagnostics and can clear cached lyric lookups. Imported lyrics remain intact.
+
+**Playback** controls recommendation autoplay and gapless preparation. Local crossfade takes priority over gapless mode. In **Sound**, normalization estimates local track levels from short samples. Bass, midrange and treble apply to mono and stereo local files. The streaming quality preference applies to the next stream and depends on available AAC formats.
+
+Listening time counts active local and stream playback on this Mac from preview 5 onward. The built-in preview is excluded. The favourite artist ranking counts liked songs per artist.
 
 ## First listen
 
@@ -34,7 +42,7 @@ Choose **Save to Library** from a collection menu to bookmark albums, artists or
 
 ### Optional sign-in
 
-Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google** in preview 4 or **Profile & Settings → Account & Sync → Continue with Google** in newer source builds. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
+Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google** in preview 4 or **Profile & Settings → Account & Sync → Continue with Google** in preview 5. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
 
 Use **Sync Now** and check the last successful sync. If you see edits waiting, keep the app open online. When both Macs edit the same item, choose which copy to keep. To continue on another Mac, sign in with the same Google account and wait for sync. Turn on the optional history and resume switches on each Mac where you want those features. Resuming a saved queue loads it paused.
 
@@ -42,7 +50,7 @@ Sign out after the library has synced. Signing out removes this account’s loca
 
 ### Getting updates
 
-Install preview 4 manually if you’re on 1.1.8 or previews 1–3. Version 1.1.8 has no checker and the earlier previews only look for stable releases.
+Install preview 5 manually if you’re on 1.1.8 or previews 1–3. Version 1.1.8 has no checker and the earlier previews only look for stable releases.
 
 Starting with preview 4, Scarrlett checks GitHub daily for new previews and stable releases. Use **More → Updates** to manage checks or **Scarrlett → Check for Updates…** at any time. A rose dot on More points to the release. Download the ZIP and install it manually, or choose **Remind Me Tomorrow**. Notices appear after publication and the next successful check while the app is open.
 

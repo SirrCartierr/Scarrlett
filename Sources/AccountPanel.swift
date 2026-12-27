@@ -1,4 +1,6 @@
+import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AccountPanel: View {
   @Bindable var accounts: Accounts
@@ -28,6 +30,19 @@ struct AccountPanel: View {
   @AppStorage("brightness") private var brightness = 0.78
   @AppStorage("lyricsVisible") private var visible = true
   @AppStorage("showRemaining") private var remaining = false
+  @AppStorage("listeningSeconds") private var seconds = 0.0
+  @AppStorage("startup") private var startup = "Home"
+  @AppStorage("uiLanguage", store: .standard) private var language = "system"
+  @AppStorage("profileAccent") private var accent = 0xff4278
+  @AppStorage("miniWidth") private var miniWidth = 490.0
+  @AppStorage("floating") private var floating = true
+  @AppStorage("gapless") private var gapless = true
+  @AppStorage("fade") private var fade = 0.0
+  @AppStorage("quality") private var quality = "Best available"
+  @AppStorage("normalize") private var normalize = false
+  @AppStorage("bass") private var bass = 0.0
+  @AppStorage("mid") private var mid = 0.0
+  @AppStorage("treble") private var treble = 0.0
   private var account: some View {
     VStack(alignment: .leading, spacing: 14) {
       if let session = accounts.session {
@@ -38,6 +53,17 @@ struct AccountPanel: View {
           Text("\(db.pending.count) changes waiting to sync").foregroundStyle(.secondary)
         } else if let last = accounts.lastSync, accounts.note.isEmpty, db.conflicts.isEmpty {
           Text("Synced " + last.formatted()).foregroundStyle(.secondary)
+        }
+        if let other = accounts.profileConflict {
+          Text("Profile changed on another Mac").bold()
+          HStack {
+            ProfileAvatar(data: other.photo, size: 40)
+            Text(other.name)
+          }
+          HStack {
+            Button("Keep this Mac") { accounts.resolveProfile(local: true) }
+            Button("Use cloud") { accounts.resolveProfile(local: false) }
+          }
         }
         if !db.conflicts.isEmpty {
           ForEach(db.conflicts, id: \.self) { key in
@@ -165,6 +191,7 @@ struct AccountPanel: View {
     if accounts.busy { return "Syncing…" }
     if !db.conflicts.isEmpty { return "Review conflicting edits" }
     if !accounts.note.isEmpty { return accounts.note }
+    if accounts.pendingProfile { return "Profile waiting to sync" }
     if !db.pending.isEmpty { return "\(db.pending.count) changes waiting to sync" }
     if let last = accounts.lastSync {
       return "Synced " + last.formatted(.relative(presentation: .named))
@@ -197,7 +224,7 @@ struct AccountPanel: View {
         }
       }
       HStack {
-        Button("Edit Profile") { editing = true }
+        Button("Edit Profile") { editing = true }.disabled(accounts.busy)
         Button(accounts.session == nil ? "Sign-in options" : "Account & Sync") {
           accounts.settingsPage = .account
         }
@@ -216,33 +243,100 @@ struct AccountPanel: View {
             returnToPlayer()
           } label: {
             VStack(spacing: 6) {
-              Image(systemName: section.symbol).foregroundStyle(Color.pink)
+              Image(systemName: section.symbol).foregroundStyle(Color(rgb: accent))
               Text(String(section.profileCount(p))).font(.title2.bold().monospacedDigit())
-              Text(section.rawValue).font(.callout)
+              Text(LocalizedStringKey(section.rawValue)).font(.callout)
             }.frame(maxWidth: .infinity).padding(.vertical, 14).background(
               .white.opacity(0.05), in: .rect(cornerRadius: 14))
           }.buttonStyle(.plain)
         }
       }
+      Divider()
+      Text("Listening on this Mac").font(.headline)
+      Text("\(Int(seconds)/3600) h \(Int(seconds/60)%60) min · \(p.recent.count) recent tracks")
+      Text("Favourite artists from liked songs").font(.headline)
+      let artists = Dictionary(
+        grouping: p.likes.items.filter {
+          !$0.song.artist.isEmpty && $0.song.artist != "Local audio"
+        }, by: { $0.song.artist })
+      let top = artists.keys.sorted { a, b in
+        let x = artists[a]?.count ?? 0
+        let y = artists[b]?.count ?? 0
+        return x == y ? a < b : x > y
+      }
+      if top.isEmpty { Text("Like songs to see your favourites here.").foregroundStyle(.secondary) }
+      ForEach(Array(top.prefix(5)), id: \.self) { artist in
+        HStack {
+          Text(artist)
+          Spacer()
+          Text(String(artists[artist]?.count ?? 0)).monospacedDigit()
+        }
+      }
     }.sheet(isPresented: $editing) {
-      ProfileEditor(name: name, photo: photo) { newName, newPhoto in
-        name = newName
-        photo = newPhoto
+      ProfileEditor(name: name, photo: photo, synced: accounts.session != nil) {
+        newName, newPhoto in
+        accounts.saveProfile(newName, newPhoto)
       }
     }
   }
 
   private func settingSwitch(_ item: SettingItem, _ value: Binding<Bool>) -> some View {
     HStack {
-      Text(item.rawValue).fixedSize(horizontal: false, vertical: true)
+      Text(LocalizedStringKey(item.rawValue)).fixedSize(horizontal: false, vertical: true)
       Spacer()
       Toggle(item.rawValue, isOn: value).labelsHidden()
     }
   }
 
+  private func equalizer(_ title: String, _ value: Binding<Double>) -> some View {
+    Slider(value: value, in: -12...12, step: 1) {
+      Text("\(title) · \(Int(value.wrappedValue)) dB").frame(width: 135, alignment: .leading)
+    }.onChange(of: value.wrappedValue) { p.applyEffects() }
+  }
   @ViewBuilder private func control(_ item: SettingItem) -> some View {
     @Bindable var player = p
     switch item {
+    case .language:
+      Picker("Language", selection: $language) {
+        Text("System").tag("system")
+        Text("English").tag("en")
+        Text("Bahasa Melayu").tag("ms")
+      }
+    case .startup:
+      Picker("Open on", selection: $startup) {
+        ForEach([Destination.home, .explore, .player, .library], id: \.rawValue) {
+          Text(LocalizedStringKey($0.rawValue)).tag($0.rawValue)
+        }
+      }
+    case .login: LoginPreference()
+    case .storage: DownloadLibrary(p: p)
+    case .maintenance: Maintenance(p: p)
+    case .theme: ThemeEditor(look: $look, brightness: $brightness, motion: $motion, accent: $accent)
+    case .size:
+      Slider(value: $miniWidth, in: 460...720, step: 10) { Text("Width · \(Int(miniWidth)) pt") }
+    case .floating: settingSwitch(item, $floating)
+    case .auto: settingSwitch(item, $player.autoplay)
+    case .gapless: settingSwitch(item, $gapless).onChange(of: gapless) { p.resetTransitions() }
+    case .fade:
+      Slider(value: $fade, in: 0...10, step: 1) { Text("Crossfade · \(Int(fade)) s") }.onChange(
+        of: fade
+      ) { p.resetTransitions() }
+    case .quality:
+      Picker("Streaming quality", selection: $quality) {
+        Text("Best available").tag("Best available")
+        Text("Data saver").tag("Data saver")
+      }.onChange(of: quality) { p.resetTransitions() }
+    case .normalize: settingSwitch(item, $normalize).onChange(of: normalize) { p.applyEffects() }
+    case .eq:
+      Text("Local equalizer").font(.headline)
+      equalizer("Bass", $bass)
+      equalizer("Midrange", $mid)
+      equalizer("Treble", $treble)
+      Button("Flat") {
+        bass = 0
+        mid = 0
+        treble = 0
+      }
     case .identity: profile
     case .sync: account
     case .data: privacy
@@ -314,8 +408,10 @@ struct AccountPanel: View {
   }
   @ViewBuilder private var navigationGroups: some View {
     ForEach(["Personal", "App", "Look", "Listening"], id: \.self) { group in
-      Text(group).font(.subheadline.bold()).foregroundStyle(.secondary).padding(.leading, 10)
-        .padding(.top, 14)
+      Text(LocalizedStringKey(group)).font(.subheadline.bold()).foregroundStyle(.secondary).padding(
+        .leading, 10
+      )
+      .padding(.top, 14)
       ForEach(SettingsPage.allCases.filter { $0.group == group }, id: \.self) { page in
         let active = accounts.settingsPage == page && query.isEmpty
         Button {
@@ -324,9 +420,9 @@ struct AccountPanel: View {
           accounts.settingsPage = page
         } label: {
           Label {
-            Text(page.rawValue).fontWeight(.medium)
+            Text(LocalizedStringKey(page.rawValue)).fontWeight(.medium)
           } icon: {
-            Image(systemName: page.icon).foregroundStyle(active ? Color.pink : .secondary)
+            Image(systemName: page.icon).foregroundStyle(active ? Color(rgb: accent) : .secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading).padding(10)
           .background(.white.opacity(active ? 0.10 : 0), in: .rect(cornerRadius: 10))
@@ -360,7 +456,8 @@ struct AccountPanel: View {
           } else {
             Text("Settings").foregroundStyle(.secondary)
             Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-            Text(query.isEmpty ? accounts.settingsPage.rawValue : "Search").bold()
+            Text(LocalizedStringKey(query.isEmpty ? accounts.settingsPage.rawValue : "Search"))
+              .bold()
           }
           Spacer()
           Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(
@@ -376,7 +473,8 @@ struct AccountPanel: View {
             ScrollView {
               VStack(alignment: .leading, spacing: 16) {
                 if query.isEmpty {
-                  Text(accounts.settingsPage.rawValue).font(.title.bold()).id("heading")
+                  Text(LocalizedStringKey(accounts.settingsPage.rawValue)).font(.title.bold()).id(
+                    "heading")
                   VStack(alignment: .leading, spacing: 16) {
                     ForEach(accounts.settingsPage.items, id: \.self) { item in
                       if item != accounts.settingsPage.items.first { Divider() }
@@ -400,8 +498,8 @@ struct AccountPanel: View {
                       select(item, proxy)
                     } label: {
                       VStack(alignment: .leading) {
-                        Text(item.rawValue).bold()
-                        Text(item.page.rawValue).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(item.rawValue)).bold()
+                        Text(LocalizedStringKey(item.page.rawValue)).foregroundStyle(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                       .background(
@@ -422,7 +520,7 @@ struct AccountPanel: View {
           }
         }
       }
-    }.toggleStyle(.switch).fontDesign(.rounded).tint(.pink)
+    }.toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: accent))
       .background(Color(rgb: 0x191619)).preferredColorScheme(.dark)
       .onDisappear { query = "" }
       .onKeyPress("/") {
@@ -455,6 +553,8 @@ enum SettingsPage: String, CaseIterable {
   case account = "Account & Sync"
   case privacy = "Privacy & Data"
   case general = "General"
+  case downloads = "Downloads"
+  case advanced = "Advanced"
   case shortcuts = "Keyboard Shortcuts"
   case appearance = "Appearance"
   case mini = "Mini Player"
@@ -464,7 +564,7 @@ enum SettingsPage: String, CaseIterable {
   var group: String {
     switch self {
     case .profile, .account, .privacy: "Personal"
-    case .general, .shortcuts: "App"
+    case .general, .shortcuts, .downloads, .advanced: "App"
     case .appearance, .mini: "Look"
     default: "Listening"
     }
@@ -474,6 +574,8 @@ enum SettingsPage: String, CaseIterable {
     case .profile: "person.crop.circle"
     case .account: "icloud"
     case .privacy: "lock.shield"
+    case .downloads: "arrow.down.circle"
+    case .advanced: "wrench.and.screwdriver"
     case .general: "gearshape"
     case .shortcuts: "keyboard"
     case .appearance: "paintpalette"
@@ -488,12 +590,14 @@ enum SettingsPage: String, CaseIterable {
     case .profile: [.identity]
     case .account: [.sync]
     case .privacy: [.data]
-    case .general: [.updates]
+    case .downloads: [.storage]
+    case .advanced: [.maintenance]
+    case .general: [.language, .startup, .login, .updates]
     case .shortcuts: [.keys]
-    case .appearance: [.style, .light, .waves]
-    case .mini: [.mini]
-    case .playback: [.time]
-    case .sound: [.sound]
+    case .appearance: [.style, .theme, .light, .waves]
+    case .mini: [.mini, .size, .floating]
+    case .playback: [.time, .auto, .gapless, .fade]
+    case .sound: [.sound, .quality, .normalize, .eq]
     case .lyrics: [.lyrics, .editor, .online, .unison, .better, .local, .timing]
     }
   }
@@ -503,6 +607,20 @@ enum SettingItem: String, CaseIterable {
   case identity = "Name, photo and library"
   case sync = "Sign-in and library sync"
   case data = "Sync preferences and export"
+  case language = "Language"
+  case startup = "Open on"
+  case login = "Launch at login"
+  case storage = "Download folder and offline files"
+  case maintenance = "Clear cache and diagnostics"
+  case theme = "Custom theme and accent colour"
+  case size = "Mini player width"
+  case floating = "Always on top"
+  case auto = "Autoplay recommendations"
+  case gapless = "Gapless playback"
+  case fade = "Crossfade"
+  case quality = "Streaming quality"
+  case normalize = "Normalize local audio"
+  case eq = "Equalizer"
   case updates = "Check for updates"
   case keys = "Keyboard shortcuts"
   case style = "Style"
@@ -521,6 +639,14 @@ enum SettingItem: String, CaseIterable {
   var page: SettingsPage { SettingsPage.allCases.first { $0.items.contains(self) }! }
   var detail: String {
     switch self {
+    case .fade: "Local files only. Crossfade takes priority over gapless playback."
+    case .gapless:
+      "Prepares adjacent local files and queues compatible streams ahead of time. Network and format changes can cause gaps."
+    case .quality:
+      "Applies to the next stream. Data saver prefers lower bitrate AAC when available."
+    case .normalize:
+      "Uses sampled local track levels and peak headroom. Streaming volume is unchanged."
+    case .language: "Applies to navigation and common controls. Some text remains in English."
     case .online:
       "Online services receive song details for this track and upcoming songs. Unison also receives the video ID."
     case .time: "Switch between remaining and elapsed time in the play bar."
@@ -570,6 +696,7 @@ struct ProfileAvatar: View {
 struct ProfileEditor: View {
   @State var name: String
   @State var photo: Data
+  var synced = false
   let save: (String, Data) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var picking = false
@@ -584,7 +711,8 @@ struct ProfileEditor: View {
       }
       if failed { Text("Choose a readable image under 25 MB.").foregroundStyle(.pink) }
       TextField("Display name", text: $name).onChange(of: name) { name = String(name.prefix(60)) }
-      Text("Only on this Mac").foregroundStyle(.secondary)
+      Text(synced ? "Save to your Scarrlett account and sync across Macs" : "Only on this Mac")
+        .foregroundStyle(.secondary)
       HStack {
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Button("Save") {
@@ -618,5 +746,204 @@ struct ProfileEditor: View {
     else { return nil }
     return NSBitmapImageRep(cgImage: image).representation(
       using: .jpeg, properties: [.compressionFactor: 0.85])
+  }
+}
+
+private struct LoginPreference: View {
+  @State private var status = SMAppService.mainApp.status
+  @State private var problem = ""
+  var body: some View {
+    Toggle(
+      "Launch at login",
+      isOn: Binding(
+        get: { status == .enabled || status == .requiresApproval },
+        set: { enabled in
+          do {
+            if enabled {
+              try SMAppService.mainApp.register()
+            } else {
+              try SMAppService.mainApp.unregister()
+            }
+            problem = ""
+          } catch {
+            problem = "Check Login Items in System Settings and run the app from Applications."
+          }
+          status = SMAppService.mainApp.status
+        }))
+    if !problem.isEmpty { Text(problem) }
+    if status == .requiresApproval || !problem.isEmpty {
+      Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+    }
+  }
+}
+
+private struct ThemeEditor: View {
+  @Binding var look: Look
+  @Binding var brightness: Double
+  @Binding var motion: Bool
+  @Binding var accent: Int
+  @AppStorage("customThemes") private var saved = Data()
+  @State private var name = ""
+  struct Theme: Codable { let style: String, brightness: Double, motion: Bool, accent: Int }
+  private var themes: [String: Theme] {
+    (try? JSONDecoder().decode([String: Theme].self, from: saved)) ?? [:]
+  }
+  var body: some View {
+    ColorPicker(
+      "Accent colour",
+      selection: Binding(
+        get: { Color(rgb: accent) },
+        set: { color in
+          guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
+          accent =
+            Int(c.redComponent * 255) * 65536 + Int(c.greenComponent * 255) * 256
+            + Int(c.blueComponent * 255)
+        }), supportsOpacity: false)
+    HStack {
+      TextField("Theme name", text: $name)
+      Button("Save theme") {
+        var map = themes
+        map[name] = Theme(
+          style: look.rawValue, brightness: brightness, motion: motion, accent: accent)
+        saved = (try? JSONEncoder().encode(map)) ?? saved
+        name = ""
+      }.disabled(
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 40
+          || themes[name] != nil)
+    }
+    ForEach(themes.keys.sorted(), id: \.self) { key in
+      if let theme = themes[key] {
+        HStack {
+          Circle().fill(Color(rgb: theme.accent)).frame(width: 14)
+          Button(key) {
+            look = Look(rawValue: theme.style) ?? .original
+            brightness = theme.brightness
+            motion = theme.motion
+            accent = theme.accent
+          }
+          Spacer()
+          Button("Remove") {
+            var map = themes
+            map[key] = nil
+            saved = (try? JSONEncoder().encode(map)) ?? saved
+          }
+        }
+      }
+    }
+  }
+}
+
+private struct DownloadLibrary: View {
+  let p: Player
+  @AppStorage("offlineFolder") private var path = ""
+  @State private var files = [URL]()
+  @State private var message = ""
+  private var folder: URL {
+    path.isEmpty ? URL.downloadsDirectory.appending(path: "Scarrlett") : URL(fileURLWithPath: path)
+  }
+  private func refresh() {
+    files =
+      ((try? FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles))
+      ?? []).filter {
+        (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+          && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .audio) == true
+      }.sorted {
+        $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+      }
+  }
+  var body: some View {
+    Text("Offline audio").font(.headline)
+    Text(folder.path).textSelection(.enabled)
+    Text("Manage audio you own or have permission to save. Streaming songs stay online.")
+      .foregroundStyle(.secondary)
+    HStack {
+      Button("Choose folder…") {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        if panel.runModal() == .OK, let url = panel.url {
+          path = url.path
+          refresh()
+        }
+      }
+      Button("Add files…") {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        let destination = folder
+        let urls = panel.urls
+        Task {
+          let copied = await Task.detached {
+            try? FileManager.default.createDirectory(
+              at: destination, withIntermediateDirectories: true)
+            return urls.filter { url in
+              (try? FileManager.default.copyItem(
+                at: url, to: destination.appending(path: url.lastPathComponent))) != nil
+            }.count
+          }.value
+          message = "Copied \(copied) of \(urls.count). Existing files are kept."
+          refresh()
+        }
+      }
+      Button("Refresh") { refresh() }
+    }
+    if !message.isEmpty { Text(message) }
+    Text(
+      "\(files.count) files · "
+        + ByteCountFormatter.string(
+          fromByteCount: files.reduce(Int64(0)) {
+            $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+          }, countStyle: .file))
+    Group {
+      ForEach(files, id: \.self) { url in
+        HStack {
+          Button(url.lastPathComponent) {
+            p.tracks = [url]
+            p.index = 0
+            p.select("Local")
+            p.control(.toggle)
+          }.lineLimit(1)
+          Spacer()
+          Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+      }
+    }.onAppear { refresh() }
+  }
+}
+
+private struct Maintenance: View {
+  let p: Player
+  @State private var note = ""
+  @State private var confirm = false
+  var body: some View {
+    Text("Diagnostics").font(.headline)
+    Text(
+      "Scarrlett \(Updates.shared.version) (\(Updates.shared.build)) · \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    )
+    Text(
+      "Source · \(p.source)\nPending library edits · \(p.library.pending.count)\nLibrary · \(p.library.available ? "Available":"Unavailable")"
+    ).textSelection(.enabled)
+    Button("Clear cached lyrics…") { confirm = true }.confirmationDialog(
+      "Clear downloaded lyric cache? Imported files and saved styles stay on this Mac.",
+      isPresented: $confirm
+    ) {
+      Button("Clear cached lyrics", role: .destructive) {
+        let root = URL.cachesDirectory.appending(path: "Scarrlett/Lyrics-v2")
+        let files =
+          (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil))
+          ?? []
+        var count = 0
+        for file in files
+        where file.pathExtension == "json"
+          && file.deletingPathExtension().lastPathComponent.count == 64
+        {
+          if (try? FileManager.default.removeItem(at: file)) != nil { count += 1 }
+        }
+        note = "Cleared \(count) cached files."
+      }
+    }
+    if !note.isEmpty { Text(note) }
   }
 }
