@@ -6,11 +6,11 @@ Changes to the app on main trigger the read-only Release reminder workflow. Its 
 
 - Increase the build number in both Xcode configurations. Increase the marketing version for each stable release. Refresh the README, repository description if the scope changed and `Update-VERSION.md`. Run `bash Scripts/check-release.sh v1.1.8` with the previous stable tag substituted.
 - Run the [test checklist](../Tests/README.md) and [design checks](../AGENTS.md). Review the privacy page when data handling changes. Confirm a clean backup before a real upgrade.
-- A commit makes source available. A published GitHub Release with its Mac ZIP is what the preview checks. Anyone on 1.1.8 needs one manual upgrade. The preview checks on launch when due and about daily while open, and offers a manual check in the app menu. The check looks for a stable version tag and matching ZIP. It cannot validate future hardware or OS changes. Keep the same requirements for this channel or implement explicit compatibility metadata first.
+- A commit makes source available. Preview 4 and later check the 30 most recent GitHub releases for a newer preview or stable release with the matching Mac ZIP. Anyone on 1.1.8 or previews 1–3 needs to install preview 4 manually to receive preview notices. The preview checks on launch when due and about daily while open, and offers a manual check in the app menu. A non-preview build without Sparkle checks only the latest stable release. It cannot validate future hardware or OS changes. Keep the same requirements for this channel or implement explicit compatibility metadata first.
 
 ## Manual previews
 
-Run `SCARRLETT_PREVIEW=1 bash package.sh` for an ad hoc ZIP. Extract it and verify its signature, version, build, resources and executable architecture. Publish a GitHub **prerelease** with release notes, the exact ZIP and checksum. Keep the last stable version marked Latest. Never place an ad hoc build on the automatic installation feed. The preview flag allows a final stable release with the same marketing version to be offered.
+Increase `ScarrlettPreviewNumber` in `package.sh` for each preview of the same marketing version. Match it to the positive integer in the GitHub prerelease tag `vVERSION-beta.N`. Use the base marketing version in the asset name `Scarrlett-VERSION.zip`. Run `SCARRLETT_PREVIEW=1 bash package.sh` for an ad hoc ZIP. Extract it and verify its signature, version, build, resources and executable architecture. Publish a GitHub **prerelease** with release notes, the exact ZIP and checksum. Keep the last stable version marked Latest. Never place an ad hoc build on the automatic installation feed. The preview flag allows a final stable release with the same marketing version to be offered.
 
 ## Signed distribution
 

@@ -165,7 +165,7 @@ struct Deck: View {
         } label: {
           HStack(spacing:6) {
             Image(systemName:dest.symbol)
-              .foregroundStyle(dest == .likes ? Color.pink : dest == .player ? Color(rgb:0xff6681) : .white)
+              .foregroundStyle(dest == .library ? Color.pink : dest == .player ? Color(rgb:0xff6681) : .white)
             if !compact { Text(dest.rawValue) }
           }.font(.system(size:13,weight:.semibold))
             .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
@@ -196,7 +196,10 @@ struct Deck: View {
           .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
         Menu {
           Button("Account…",systemImage:"person.crop.circle"){accounts?.accountOpen=true}
-          Button("Playlists…",systemImage:"music.note.list"){p.showLibrary=true}
+          Button("Playlists",systemImage:"music.note.list") {
+            closeSearch()
+            withAnimation(motion) { d.showLibrary(.playlists) }
+          }
           Button(updates.newer==nil ? "Updates…":"Update Available…",systemImage:"arrow.down.circle"){updates.panel=true}
           if let data=p.library.defaults.data(forKey:"lastQueue.120"),let point=try? JSONDecoder().decode(ResumePoint.self,from:data) {
             Button("Restore Last Queue"){p.restorePosition(point)}
@@ -248,10 +251,8 @@ struct Deck: View {
         DiscoveryView(p:p,exploring:true).task { await d.charts() }
           .visiblePage(!d.now && d.tab == .explore && d.path.isEmpty)
       }
-      if d.visited.contains(.likes) {
-        LikedSongs(p:p) { item in
-          if let item { p.revisit(item) } else { d.back() }
-        }.visiblePage(!d.now && d.tab == .likes && d.path.isEmpty)
+      if d.visited.contains(.library) {
+        MyLibrary(p:p).visiblePage(!d.now && d.tab == .library && d.path.isEmpty)
       }
       ForEach(d.retainedPages) { page in
         DetailView(p:p,page:page).visiblePage(!d.now && d.path.last?.id == page.id)
@@ -348,7 +349,6 @@ struct Deck: View {
     }
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
-    .sheet(isPresented:Binding(get:{p.showLibrary},set:{p.showLibrary=$0})){MyLibrary(p:p)}
     .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}
     .onChange(of:look){_,new in p.library.edit([.preference("look",new.rawValue)])}
     .onChange(of:lyrics){_,new in p.library.edit([.preference("lyricsVisible",String(new))])}

@@ -3,29 +3,60 @@ import SwiftUI
 import Sparkle
 #endif
 
-struct PublishedVersion:Decodable {
-  let tag_name:String
-  let prerelease:Bool
-  let draft:Bool
-  let assets:[Asset]
-  struct Asset:Decodable {let name:String}
-  func newer(than local:String,preview:Bool=false)->String? {
-    guard !prerelease,!draft,tag_name.wholeMatch(of:/v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}/) != nil else{return nil}
-    let v=String(tag_name.dropFirst())
-    let remote=v.split(separator:".").compactMap{Int($0)}
-    let installed=local.split(separator:".").compactMap{Int($0)}
-    guard installed.count==3,installed.lexicographicallyPrecedes(remote) || (preview && local==v),
-          assets.contains(where:{$0.name=="Scarrlett-"+v+".zip"}) else{return nil}
-    return v
+// Only the Scarrlett Mac release formats are eligible. A final version sorts
+// after every preview of that version, even if the preview has a large number.
+struct ReleaseNumber: Comparable {
+  let version: String
+  let parts: [Int]
+  let beta: Int?
+  var suffix: String { version + (beta.map { "-beta.\($0)" } ?? "") }
+
+  init?(_ suffix: String) {
+    guard let match = suffix.wholeMatch(of: /([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})(?:-beta\.([1-9][0-9]{0,4}))?/) else { return nil }
+    version = String(match.1)
+    parts = version.split(separator: ".").compactMap { Int($0) }
+    guard parts.map(String.init).joined(separator: ".") == version else { return nil }
+    beta = match.2.flatMap { Int($0) }
+  }
+
+  static func < (lhs: Self, rhs: Self) -> Bool {
+    if lhs.parts != rhs.parts { return lhs.parts.lexicographicallyPrecedes(rhs.parts) }
+    return (lhs.beta ?? Int.max) < (rhs.beta ?? Int.max)
+  }
+
+  func eligible(after installed: Self) -> Bool {
+    (beta == nil || installed.beta != nil) && self > installed
+  }
+}
+
+struct PublishedVersion: Decodable {
+  let tag_name: String
+  let prerelease: Bool
+  let draft: Bool
+  let assets: [Asset]
+  struct Asset: Decodable { let name: String }
+
+  static func newest(_ releases: [Self], after local: String) -> String? {
+    guard let installed = ReleaseNumber(local) else { return nil }
+    return releases.compactMap { release -> ReleaseNumber? in
+      guard !release.draft, release.tag_name.hasPrefix("v"),
+            let number = ReleaseNumber(String(release.tag_name.dropFirst())),
+            release.prerelease == (number.beta != nil), number.eligible(after: installed),
+            release.assets.contains(where: { $0.name == "Scarrlett-" + number.version + ".zip" })
+      else { return nil }
+      return number
+    }.max()?.suffix
   }
 }
 
 @MainActor @Observable final class Updates {
   static let shared=Updates()
   static let releases="https://github.com/SirrCartierr/Scarrlett/releases"
-  let preview=Bundle.main.infoDictionary?["ScarrlettPreview"] as? Bool == true
+  let previewNumber = Bundle.main.infoDictionary?["ScarrlettPreviewNumber"] as? Int
+  var preview: Bool { previewNumber != nil }
+  var installed: String { version + (previewNumber.map { "-beta.\($0)" } ?? "") }
   let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "20"
+  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "21"
   var panel=false
   var checking=false
   var message=""
@@ -98,21 +129,25 @@ struct PublishedVersion:Decodable {
     #endif
     guard !checking,manual || automatic else{return}
     if !manual,let last,Date().timeIntervalSince(last)<86400 {
-      if let offered,offered.wholeMatch(of:/[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}/) != nil,version.compare(offered,options:.numeric) == .orderedAscending || (preview && version==offered), (later ?? .distantPast)<=Date() {newer=offered}
+      if let offered, let number = ReleaseNumber(offered), let current = ReleaseNumber(installed),
+         number.eligible(after: current), (later ?? .distantPast) <= Date() { newer = offered }
       return
     }
     checking=true
     Task {
       defer {checking=false}
       do {
-        let endpoint=URL(string:"https://api.github.com/repos/SirrCartierr/Scarrlett/releases/latest")!
+        let feed = "https://api.github.com/repos/SirrCartierr/Scarrlett/releases"
+        let endpoint = URL(string: feed + (preview ? "?per_page=30" : "/latest"))!
         var request=URLRequest(url:endpoint,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:18)
         request.setValue("Scarrlett/"+version,forHTTPHeaderField:"User-Agent")
         let (data,response)=try await URLSession.shared.data(for:request)
         guard (response as? HTTPURLResponse)?.statusCode==200 else{throw StoreFailure.offline}
-        let publication=try JSONDecoder().decode(PublishedVersion.self,from:data)
+        let decoder = JSONDecoder()
+        let releases = try preview ? decoder.decode([PublishedVersion].self, from: data)
+                                   : [decoder.decode(PublishedVersion.self, from: data)]
         guard automatic || manual else{return}
-        offered=publication.newer(than:version,preview:preview)
+        offered = PublishedVersion.newest(releases, after: installed)
         last=Date()
         UserDefaults.standard.set(last,forKey:"updates.last")
         UserDefaults.standard.set(offered,forKey:"updates.offered")
@@ -120,7 +155,7 @@ struct PublishedVersion:Decodable {
           later=nil;UserDefaults.standard.removeObject(forKey:"updates.defer")
         }
         if manual || (later ?? .distantPast)<=Date() {newer=offered}
-        message=offered==nil ? "No newer stable Mac release found.":""
+        message=offered==nil ? "No newer Mac release found.":""
       } catch {message="Couldn’t check for updates. Try again when you’re online."}
     }
   }
@@ -146,7 +181,7 @@ struct UpdatePanel:View {
         Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:62,height:62)
         VStack(alignment:.leading){
           Text("Scarrlett").font(.title.bold())
-          Text("Version \(model.version)\(model.preview ? " preview" : "") · Build \(model.build)").foregroundStyle(.secondary)
+          Text("Version \(model.installed) · Build \(model.build)").foregroundStyle(.secondary)
         }
         Spacer()
         if model.checking {ProgressView().controlSize(.small)}
@@ -161,7 +196,7 @@ struct UpdatePanel:View {
       } else if !model.message.isEmpty {Text(model.message)}
       Toggle("Check for updates automatically",isOn:$model.automatic)
       if model.enabled {Toggle("Download and install on quit",isOn:$model.unattended).disabled(!model.automatic)}
-      else {Text("Checks GitHub daily for stable releases. This build requires manual installation.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+      else {Text(model.preview ? "Checks GitHub daily for previews and stable releases. Install updates manually." : "Checks GitHub daily for stable releases. Install updates manually.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
       if let last=model.last,!model.enabled {Text("Last checked "+last.formatted()).font(.caption).foregroundStyle(.secondary)}
       HStack {
         Button("Check for Updates…"){model.check(manual:true)}.disabled(model.checking)

@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
   let library:CollectionStore
   @ObservationIgnored var onNetworkReturn:(()->Void)?
   var addSelection:[SavedRecording]?
-  var showLibrary=false
   var editingStyle=false
   private var storage:UserDefaults {library.defaults}
   var accent=0xffbeb7

@@ -1,13 +1,37 @@
 import SwiftUI
 
 enum Destination: String, CaseIterable {
-  case home = "Home", explore = "Explore", player = "Now Playing", likes = "Liked Songs"
+  case home = "Home", explore = "Explore", player = "Now Playing", library = "Library"
   var symbol: String {
     switch self {
     case .home: "house.fill"
     case .explore: "safari.fill"
     case .player: "music.note"
-    case .likes: "heart.fill"
+    case .library: "books.vertical.fill"
+    }
+  }
+}
+
+enum LibrarySection: String, CaseIterable {
+  case liked = "Liked Songs", playlists = "Playlists", albums = "Albums"
+  case artists = "Artists", saved = "Saved Playlists"
+
+  var symbol: String {
+    switch self {
+    case .liked: "heart.fill"
+    case .playlists: "music.note.list"
+    case .albums: "square.stack.fill"
+    case .artists: "person.2.fill"
+    case .saved: "bookmark.fill"
+    }
+  }
+
+  var pinKind: Kind? {
+    switch self {
+    case .liked, .playlists: nil
+    case .albums: .album
+    case .artists: .artist
+    case .saved: .playlist
     }
   }
 }
@@ -88,6 +112,17 @@ enum Detail {
 @MainActor @Observable final class Discovery {
   var tab = Destination.home
   var now = false
+  private(set) var librarySection = LibrarySection.liked
+  private(set) var playlistID: UUID?
+
+  func closePlaylist() { playlistID = nil }
+
+  func showLibrary(_ section: LibrarySection, playlist: UUID? = nil) {
+    select(.library)
+    path.removeAll()
+    librarySection = section
+    playlistID = section == .playlists ? playlist : nil
+  }
   private var paths=[Destination:[Page]]()
   private(set) var visited:Set<Destination>=[.home]
   var path:[Page] {
@@ -124,7 +159,10 @@ enum Detail {
   func select(_ value: Destination) {
     showingSuggestions = false
     if value == .player { now = true; return }
-    if tab == value && !now { path.removeAll() }
+    if tab == value && !now {
+      if tab == .library && path.isEmpty { playlistID = nil }
+      path.removeAll()
+    }
     now = false
     if !visited.contains(value) { visited.insert(value) }
     tab = value
@@ -139,6 +177,8 @@ enum Detail {
     else if now { now = false }
     else if let last = path.popLast() {
       if case .search = last.detail, let previous = path.last, case .search(let q) = previous.detail { query = q }
+    } else if tab == .library && playlistID != nil {
+      playlistID = nil
     } else { tab = .home }
   }
   func record(_ q:String) {

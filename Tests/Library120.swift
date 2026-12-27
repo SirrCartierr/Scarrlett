@@ -90,14 +90,21 @@ import SwiftUI
     let verifier=try Cloud.verifier()
     precondition(!Cloud.loginURL(verifier).absoluteString.contains(verifier))
     func publication(_ tag:String,_ draft:Bool=false,_ beta:Bool=false,_ zip:Bool=true)->PublishedVersion{
-      PublishedVersion(tag_name:tag,prerelease:beta,draft:draft,assets:zip ? [.init(name:"Scarrlett-"+tag.dropFirst()+".zip")]:[])
+      PublishedVersion(tag_name:tag,prerelease:beta,draft:draft,assets:zip ? [.init(name:"Scarrlett-"+tag.dropFirst().prefix(while: { $0 != "-" })+".zip")]:[])
     }
     for item in [publication("v1.2.0"),publication("v1.1.8"),publication("v2.0.0",true),publication("v2.0.0",false,true),publication("v2.0.0",false,false,false),publication("v1.3.0-rc")] {
-      precondition(item.newer(than:"1.2.0")==nil)
+      precondition(PublishedVersion.newest([item],after:"1.2.0")==nil)
     }
-    precondition(publication("v1.10.0").newer(than:"1.2.0")=="1.10.0")
-    precondition(publication("v1.2.0").newer(than:"1.2.0",preview:true)=="1.2.0")
-    print("PASS OAuth callback, verifier, numeric versions, drafts and missing builds")
+    precondition(PublishedVersion.newest([publication("v1.10.0")],after:"1.2.0")=="1.10.0")
+    precondition(PublishedVersion.newest([publication("v1.2.0")],after:"1.2.0-beta.4")=="1.2.0")
+    let previews = [publication("v1.2.0-beta.10",false,true),publication("v1.2.0-beta.9",false,true),
+                    publication("v1.3.0-beta.1",false,true,false),publication("v1.3.0-beta.2",true,true),
+                    publication("v1.3.0-beta.3"),publication("v1.3.0-beta.4/other",false,true)]
+    precondition(PublishedVersion.newest(previews,after:"1.2.0-beta.4") == "1.2.0-beta.10")
+    precondition(PublishedVersion.newest(previews,after:"1.2.0-beta.10") == nil)
+    precondition(PublishedVersion.newest(previews,after:"1.1.8") == nil)
+    precondition(PublishedVersion.newest(previews + [publication("v1.2.0")],after:"1.2.0-beta.4") == "1.2.0")
+    print("PASS OAuth callback, verifier, preview and stable ordering, drafts and missing builds")
     let proof=URL(fileURLWithPath:".build/v1/library")
     try FileManager.default.createDirectory(at:proof,withIntermediateDirectories:true)
     func shot<V:View>(_ v:V,_ name:String,_ w:CGFloat,_ h:CGFloat)throws {
@@ -111,7 +118,62 @@ import SwiftUI
       try bitmap.representation(using:.png,properties:[:])!.write(to:proof.appending(path:name+".png"))
       win.contentView=nil
     }
-    try shot(MyLibrary(p:player),"library",625,430)
+    let nav = player.browser
+    precondition(Destination.allCases.map(\.rawValue) == ["Home", "Explore", "Now Playing", "Library"])
+    nav.select(.library)
+    precondition(nav.librarySection == .liked && nav.playlistID == nil)
+    nav.showLibrary(.playlists, playlist: mix.id)
+    nav.select(.player)
+    nav.back()
+    precondition(nav.active == .library && nav.playlistID == mix.id)
+    nav.select(.home)
+    nav.select(.library)
+    precondition(nav.playlistID == mix.id)
+    nav.back()
+    precondition(nav.active == .library && nav.librarySection == .playlists && nav.playlistID == nil)
+    nav.push(.category("Focus"))
+    nav.select(.home)
+    nav.showLibrary(.playlists)
+    precondition(nav.active == .library && nav.path.isEmpty)
+    nav.showLibrary(.playlists, playlist: mix.id)
+    nav.select(.library)
+    precondition(nav.playlistID == nil)
+    let names = ["A quiet evening", "Warm lights", "Night driving"]
+    for (i, section) in [LibrarySection.albums, .artists, .saved].enumerated() {
+      let kind = [Kind.album, .artist, .playlist][i]
+      precondition(section.pinKind == kind)
+      let card = MusicCard(id:"pin-\(i)",kind:kind,title:names[i],subtitle:kind.rawValue,image:nil)
+      guest.toggle(card)
+      nav.showLibrary(section)
+      nav.push(.collection(card))
+      nav.back()
+      precondition(nav.active == .library && nav.librarySection == section && nav.path.isEmpty)
+      precondition(guest.pins.filter { $0.type == section.pinKind?.rawValue }.count == 1)
+    }
+    precondition(guest.entries(mix.id).map(\.id) == [entries[2].id,entries[0].id,entries[1].id])
+    print("PASS library sections, shortcut, tab retention, Now Playing, back stack and saved collection types")
+
+    defaults.set(false,forKey:"motion")
+    player.select("YouTube Music")
+    nav.loading = true
+    for section in LibrarySection.allCases {
+      nav.showLibrary(section)
+      try shot(Deck(p:player).defaultAppStorage(defaults),"library-\(section)",1060,686)
+    }
+    nav.showLibrary(.liked)
+    try shot(Deck(p:player).defaultAppStorage(defaults),"library-small",750,520)
+    try shot(MyLibrary(p:player).foregroundStyle(.white),"library-narrow",388,290)
+    nav.showLibrary(.saved)
+    try shot(MyLibrary(p:player).foregroundStyle(.white),"saved-narrow",388,290)
+    var longName = mix
+    longName.name = String(repeating: "A very long title ", count: 8)
+    guest.edit([.mix(longName)])
+    nav.showLibrary(.playlists,playlist:mix.id)
+    try shot(MyLibrary(p:player).foregroundStyle(.white),"detail-narrow",388,290)
+    try shot(Deck(p:player).defaultAppStorage(defaults),"library-detail",1060,686)
+    nav.showLibrary(.artists)
+    guest.edit([],remove:guest.pins.map { "pin." + $0.id })
+    try shot(MyLibrary(p:player).foregroundStyle(.white),"empty",388,290)
     try shot(AddToMix(p:player,songs:[x]),"add",380,400)
     let accounts=Accounts(guest:player)
     accounts.session=CloudSession(access_token:"",refresh_token:"",expires_at:0,user:.init(id:id,email:"listener@example.org"))
@@ -119,6 +181,6 @@ import SwiftUI
     let updates=Updates()
     updates.newer="1.3.0"
     try shot(UpdatePanel(model:updates),"updates",410,310)
-    print("PASS rendered four new sheets")
+    print("PASS rendered all Library sections, narrow and empty states, long playlist, add, account and update sheets")
   }
 }

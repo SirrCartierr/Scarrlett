@@ -10,15 +10,19 @@
 4. Click the artwork, title or credits in the playback bar to open Now Playing. Use Artwork or Lyrics to switch views. Scarrlett remembers the view. Press Escape or click the down arrow to return. The microphone and ⌘L also open lyrics.
 5. Use the heart to save a recording with its cover in Liked Songs. Older likes from other services open a search for a matching recording. The sliders menu contains artwork, lyrics, timing and appearance preferences. Press ⇧⌘M for the mini player.
 
-## Your library in 1.2.0
+## Your library in 1.2.0 preview 4
 
-Open **More → Playlists**. Create a playlist here or choose **Add to Playlist** on a song. Pick an existing list or enter a new name. Choosing a song in a playlist plays it and queues the remaining songs. A track can appear more than once. Drag a handle onto a song to reorder or use Move Up and Move Down. Clear the filter before moving songs. The song menu also lets you set a cover. Use Select to copy several entries to another list or remove them. Undo is available until you close the library or make another removal.
+Select **Library** in the top bar. On a narrow window it’s the books icon. The first section is **Liked Songs**. Click a song to play it, the list-plus button to add a streaming song to a playlist, or the heart to remove a like. The search field beside Library filters the current section. The top search bar still searches the online catalogue.
+
+Switch sections with the buttons below the heading. When the queue leaves less space, use the section menu. **Albums**, **Artists** and **Saved Playlists** hold bookmarks. **Playlists** holds your own lists. The app keeps your place while you visit another tab or Now Playing.
+
+Choose **New Playlist** in Library or **Add to Playlist** on a song. Pick an existing list or enter a new name. Choosing a song in a playlist plays it and queues the remaining songs. A track can appear more than once. Drag a handle onto a song to reorder or use Move Up and Move Down. Clear the filter before moving songs. The song menu also lets you set a cover. Use Select to copy several entries to another list or remove them. Use **Back** to return from a playlist. **More → Playlists** is a shortcut to the list. **Undo** restores the last playlist, entry selection or bookmark you removed during this session.
 
 Choose **Save to Library** from a collection menu to bookmark albums, artists or public playlists. A bookmark opens the current online collection. A personal playlist holds the recordings you added.
 
 ### Transfer without an account
 
-1. In **More → Playlists**, open the three-dot menu and choose **Export Library**. Keep the JSON file somewhere private.
+1. In **Library**, open the three-dot menu beside New Playlist and choose **Export Library**. Keep the JSON file somewhere private.
 2. On your other Mac, open the same menu and choose **Import Backup**. Check the count and confirm Merge. Previously removed items stay removed.
 3. Compare your likes and playlist order before deleting any copies. CSV export is for reading individual playlists. Use JSON for restoration. Neither format contains audio.
 
@@ -32,7 +36,9 @@ Sign out after the library has synced. Signing out removes this account’s loca
 
 ### Getting updates
 
-Version 1.1.8 has no update checker. Install a newer release manually once. In the 1.2 preview, use **More → Updates** to manage automatic checks or **Scarrlett → Check for Updates…** at any time. A rose dot on More points to a new stable ZIP. Choose **Remind Me Tomorrow** to wait. Friends receive notices after publication and the next successful check while the app is open. A source push alone does not trigger a notice.
+Install preview 4 manually if you’re on 1.1.8 or previews 1–3. Version 1.1.8 has no checker and the earlier previews only look for stable releases.
+
+Starting with preview 4, Scarrlett checks GitHub daily for new previews and stable releases. Use **More → Updates** to manage checks or **Scarrlett → Check for Updates…** at any time. A rose dot on More points to the release. Download the ZIP and install it manually, or choose **Remind Me Tomorrow**. Notices appear after publication and the next successful check while the app is open.
 
 ## Queue and playback
 

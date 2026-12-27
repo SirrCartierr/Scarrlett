@@ -34,4 +34,13 @@ jobs:
               echo "::warning::Increase the version and build beyond $prior and refresh the release notes before distribution."
             fi
           fi
-          echo "::notice::Publish the tested Mac ZIP as a GitHub Release to notify listeners. A push alone only updates source."
+          preview=$(sed -nE 's/.*ScarrlettPreviewNumber -integer ([0-9]+).*/\1/p' package.sh)
+          version=$(sed -nE 's/.*MARKETING_VERSION = ([0-9.]+);.*/\1/p' Scarrlett.xcodeproj/project.pbxproj | sort -u)
+          previous=$(git tag --list --sort=-version:refname "v$version-beta.*" | sed -n '1p')
+          if [[ -n "$previous" && "$previous" =~ -beta\.([0-9]+)$ ]]; then
+            last_number=${BASH_REMATCH[1]}
+            if [[ ! "$preview" =~ ^[1-9][0-9]*$ ]] || (( preview <= last_number )); then
+              echo "::warning::For another preview after $previous, increase ScarrlettPreviewNumber in package.sh and the Xcode build number."
+            fi
+          fi
+          echo "::notice::Publish the tested Mac ZIP to notify listeners. For a preview use the prerelease tag v$version-beta.$preview and Scarrlett-$version.zip. A push alone only updates source."

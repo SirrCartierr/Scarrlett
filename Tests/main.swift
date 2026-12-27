@@ -225,7 +225,7 @@ q.nextStream(ended:true)
 precondition(!q.loop && !q.repeatOne && q.uri == beforeRepeat && q.nextTrack == nil)
 q.select("Local")
 let nav = q.browser
-for tab in [Destination.home,.explore,.likes] {
+for tab in [Destination.home,.explore,.library] {
   nav.select(tab)
   nav.query = "retained query"
   nav.push(.category("Focus"))
@@ -239,7 +239,7 @@ print("Passed manual priority, queue edits, shuffle restoration, repeat modes an
 
 let returned=nav.path.last?.id
 nav.select(.home)
-nav.select(.likes)
+nav.select(.library)
 precondition(nav.path.last?.id==returned)
 p.select("Preview")
 p.browser.select(.player)

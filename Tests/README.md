@@ -6,7 +6,7 @@ Run these commands from the repository root on macOS 26 or later with Xcode 26 o
 
 Use isolated test profiles and synthetic music metadata. Never use a listener’s library for an upgrade test.
 
-- `bash Tests/ui.sh Sources Library120 Library120` checks legacy likes migration, distinct video IDs with identical metadata, repeated entries, ordering, backup exclusions, SQLite relaunch, pending writes, in-flight edits, conflict choices and update eligibility. It renders the account, new playlist, library and update sheets without opening Keychain.
+- `bash Tests/ui.sh Sources Library120 Library120` checks legacy likes migration, distinct video IDs with identical metadata, repeated entries, ordering, backup exclusions, SQLite relaunch, pending writes, in-flight edits, conflict choices and update eligibility. It checks Library navigation and renders all five sections, the compact section menu, a long playlist, empty states, and the account, new playlist and update sheets without opening Keychain.
 - `bash Tests/ui.sh Sources Scenes Screens -D OFFLINE` captures preview, compact window, mini player, dark and bright covers, high contrast and editor views. Run both this harness and the motion-frozen main.swift harness against the previous and candidate Sources directories.
 - `Tests/SyncIsolation.sql` runs inside a rollback-only test transaction. Verify that guest access and direct table access are denied, retries stay idempotent, stale revisions conflict and the two test identities see independent records.
 - `bash Scripts/release.sh --check` verifies the optional Sparkle build and linkage. For a release, also perform the signed upgrade test in [Releasing](../Docs/Releasing.md).
@@ -28,6 +28,12 @@ The first preview assumed the browser reply ran on the UI thread. A real Safari 
 The callback parser now checks the exact destination and accepts a single query code with auxiliary fields or an empty browser fragment. Its fixtures reject duplicate codes, credential fragments, errors, an unexpected route and embedded user information. The verifier remains bound to the original login attempt. The app displays a specific failure stage without logging credentials.
 
 On 22 December 2026 a tester completed Google consent from the running Mac app. The account sheet displayed the signed-in state. Supabase recorded a successful token exchange and a successful initial call to the library sync function, both HTTP 200. The background callback test, library fixtures, regression tests and restore of the earlier database fixture passed. This verifies login and first sync on one Mac. Keep the separate two-Mac acceptance test open.
+
+### Build 21 Library and preview reminders
+
+On 27 December 2026, the build 20 → 21 relaunch on one Mac kept the Google session and synced library. The five sections opened in the running app. New Playlist opened and was cancelled without adding data. The live GitHub check completed. Automated fixtures covered the Playlists shortcut, tab and Now Playing returns, playlist back navigation, saved collection types, restoration from the earlier nine-record database response, update channel separation, numeric preview ordering, missing ZIPs and drafts.
+
+Across the five 520-point-high playback windows and twelve offline scenes, all pixel changes from build 20 were confined to the header, where the shorter Library label and books icon changed spacing. Both editor views, the mini player and four lyric backgrounds matched entirely. Four lyric boundary probes each reported zero changed samples out of 4,884. The compact Library was also rendered at 388 points, the space left beside the queue at minimum width. The optional Sparkle build linked. A signed in-place install, two physical Macs and a future live preview notification still need verification.
 
 ## Playback and lyric tests
 

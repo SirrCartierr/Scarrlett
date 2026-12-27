@@ -66,7 +66,7 @@ import SwiftUI
     print("Local start ms",Int((now()-start)*1000),"resident MB",ram)
     var work = [Double](), clicks = [Double](), gaps = [Double](), stops = 0
     var last=now(), lastTime=p.audio!.currentTime
-    let tabs:[Destination] = [.home,.player,.explore,.likes,.player]
+    let tabs:[Destination] = [.home,.player,.explore,.library,.player]
     display?.add(to:.main,forMode:.common)
     for i in 0..<480 {
       let t = now()

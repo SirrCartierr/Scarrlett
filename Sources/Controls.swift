@@ -529,8 +529,8 @@ struct OutputList: View {
 
 struct LikedSongs: View {
   let p: Player
-  let open: (LikedTrack?) -> Void
-  @State private var query = ""
+  let query: String
+  let compact: Bool
   var body: some View {
     let songs = p.likes.items
     let matches = songs.filter {
@@ -538,86 +538,65 @@ struct LikedSongs: View {
         || [$0.song.title, $0.song.artist, $0.song.album, $0.source].joined(separator: " ")
           .localizedCaseInsensitiveContains(query)
     }
-    VStack(alignment: .leading, spacing: 16) {
-      HStack(spacing: 10) {
-        Button {
-          open(nil)
-        } label: {
-          Image(systemName: "chevron.left").frame(width: 22, height: 24)
-        }.buttonStyle(.glass).help("Back").accessibilityLabel("Back")
-        Text("Liked Songs").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.75)
-        Button("Playlists",systemImage:"music.note.list"){p.showLibrary=true}.buttonStyle(.glass).labelStyle(.iconOnly).help("Playlists, albums and artists")
-        Text("\(songs.count)").font(.caption.bold()).monospacedDigit().padding(.horizontal, 8)
-          .padding(.vertical, 4).background(.white.opacity(0.14), in: Capsule())
-        Spacer(minLength: 4)
-        HStack(spacing: 6) {
-          Image(systemName: "magnifyingglass")
-          TextField("Search", text: $query).textFieldStyle(.plain).accessibilityLabel(
-            "Search liked songs")
-          if !query.isEmpty {
-            Button("Clear", systemImage: "xmark.circle.fill") { query = "" }.buttonStyle(.plain)
-              .labelStyle(.iconOnly)
-          }
-        }.frame(minWidth: 64, maxWidth: 225).padding(.horizontal, 12).padding(.vertical, 9)
-          .glassEffect()
-      }
-      Divider()
-      if matches.isEmpty {
-        ContentUnavailableView(
-          songs.isEmpty ? "No liked songs yet" : "No matching songs",
-          systemImage: songs.isEmpty ? "heart" : "magnifyingglass",
-          description: Text(
-            songs.isEmpty
-              ? "Click the heart in the playback bar to save a song here."
-              : "Try a different title or artist.")
-        ).frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        ScrollView {
-          LazyVStack(spacing: 6) {
-            ForEach(matches) { item in
-              let current = p.streaming && item.source == "YouTube Music" ? p.uri == item.uri : p.info?.key == item.id
-              let search = item.file == nil && item.source != "Preview" && item.source != "YouTube Music"
-              HStack(spacing: 15) {
-                Button {
-                  open(item)
-                } label: {
-                  HStack(spacing: 16) {
-                    SavedCover(p: p, item: item)
-                    VStack(alignment: .leading, spacing: 4) {
-                      Text(item.song.title).font(.headline)
-                      Text(item.song.artist).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(search ? "Find recording" : item.source).foregroundStyle(.secondary)
-                    if item.song.duration > 0 { Text(
-                      String(
-                        format: "%d:%02d", Int(item.song.duration) / 60,
-                        Int(item.song.duration) % 60)
-                    ).monospacedDigit().frame(width: 55) }
-                  }.lineLimit(1).contentShape(Rectangle())
-                }.help(current ? "Now playing" : search ? "Find in YouTube Music" : "Play song")
-                if p.streaming, item.source == "YouTube Music", !current
-                {
-                  let added = p.upcoming.contains { $0.queueID == item.queueID }
-                  Button(
-                    added ? "Queued" : "Add to queue",
-                    systemImage: added ? "checkmark" : "text.append"
-                  ) { p.enqueue(item) }.labelStyle(.iconOnly).disabled(added).help(
-                    "Add to Scarrlett queue")
-                }
-                Button {
-                  p.likes.remove(item)
-                } label: {
-                  Image(systemName: "heart.fill").foregroundStyle(.pink).padding(6)
-                }.accessibilityLabel("Unlike " + item.song.title).help("Remove from Liked Songs")
-              }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
-                .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))
-            }
+    if matches.isEmpty {
+      ContentUnavailableView(
+        songs.isEmpty ? "No liked songs yet" : "No matching songs",
+        systemImage: songs.isEmpty ? "heart" : "magnifyingglass",
+        description: Text(
+          songs.isEmpty
+            ? "Click the heart in the playback bar to save a song here."
+            : "Try a different title or artist.")
+      ).frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else {
+      ScrollView {
+        LazyVStack(spacing: 6) {
+          ForEach(matches) { item in
+            let current = p.streaming && item.source == "YouTube Music" ? p.uri == item.uri : p.info?.key == item.id
+            let search = item.file == nil && item.source != "Preview" && item.source != "YouTube Music"
+            HStack(spacing: compact ? 6 : 15) {
+              Button {
+                p.revisit(item)
+              } label: {
+                HStack(spacing: compact ? 10 : 16) {
+                  SavedCover(p: p, item: item)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(item.song.title).font(.headline)
+                    Text(item.song.artist).foregroundStyle(.secondary)
+                  }
+                  Spacer(minLength: 0)
+                  if !compact { Text(search ? "Find recording" : item.source).foregroundStyle(.secondary) }
+                  if !compact, item.song.duration > 0 { Text(
+                    String(
+                      format: "%d:%02d", Int(item.song.duration) / 60,
+                      Int(item.song.duration) % 60)
+                  ).monospacedDigit().frame(width: 55) }
+                }.lineLimit(1).contentShape(Rectangle())
+              }.help(current ? "Now playing" : search ? "Find in YouTube Music" : "Play song")
+              if let recording = SavedRecording(item) {
+                Button("Add to Playlist", systemImage:"text.badge.plus") {
+                  p.addSelection = [recording]
+                }.labelStyle(.iconOnly).help("Add to Playlist")
+              }
+              if p.streaming, item.source == "YouTube Music", !current
+              {
+                let added = p.upcoming.contains { $0.queueID == item.queueID }
+                Button(
+                  added ? "Queued" : "Add to queue",
+                  systemImage: added ? "checkmark" : "text.append"
+                ) { p.enqueue(item) }.labelStyle(.iconOnly).disabled(added).help(
+                  "Add to Scarrlett queue")
+              }
+              Button {
+                p.likes.remove(item)
+              } label: {
+                Image(systemName: "heart.fill").foregroundStyle(.pink).padding(6)
+              }.accessibilityLabel("Unlike " + item.song.title).help("Remove from Liked Songs")
+            }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
+              .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))
           }
         }
       }
-    }.frame(maxWidth: 1080, maxHeight: .infinity, alignment: .top).padding(.top, 10).frame(
-      maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
   }
 }
 
