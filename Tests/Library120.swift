@@ -177,7 +177,38 @@ import SwiftUI
     try shot(AddToMix(p:player,songs:[x]),"add",380,400)
     let accounts=Accounts(guest:player)
     accounts.session=CloudSession(access_token:"",refresh_token:"",expires_at:0,user:.init(id:id,email:"listener@example.org"))
-    try shot(AccountPanel(accounts:accounts),"account",425,430)
+    precondition(SettingItem.matches("photo")==[.identity])
+    precondition(SettingItem.matches("backup")==[.data])
+    precondition(SettingItem.matches("karaoke")==[.editor])
+    precondition(SettingsPage.allCases.flatMap(\.items).count==SettingItem.allCases.count)
+    precondition(LibrarySection.liked.profileCount(player)==likes.items.count)
+    precondition(LibrarySection.playlists.profileCount(player)==guest.mixes.count)
+    defaults.set("Rose",forKey:"profile.name")
+    precondition(UserDefaults(suiteName:domain)?.string(forKey:"profile.name")=="Rose")
+    let secondDomain=domain+".second"
+    let second=UserDefaults(suiteName:secondDomain)!
+    defer {second.removePersistentDomain(forName:secondDomain)}
+    let avatar=ProfileEditor.thumbnail(proof.appending(path:"library-liked.png"))!
+    precondition(avatar.count<500000 && NSImage(data:avatar)!.size.width<=384)
+    defaults.set(avatar,forKey:"profile.photo")
+    defaults.set(true,forKey:"syncHistory")
+    precondition(second.data(forKey:"profile.photo")==nil && second.string(forKey:"profile.name")==nil)
+    precondition(ProfileEditor.thumbnail(root.appending(path:"missing.jpg"))==nil)
+    defaults.removeObject(forKey:"profile.photo")
+    for page in SettingsPage.allCases {
+      accounts.settingsPage=page
+      try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-"+page.rawValue,960,680)
+    }
+    accounts.settingsQuery="lyrics"
+    try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-results",960,680)
+    accounts.selectSettings(.profile)
+    precondition(accounts.settingsQuery.isEmpty)
+    try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"profile-compact",410,480)
+    precondition(defaults.bool(forKey:"syncHistory") && !defaults.bool(forKey:"syncResume"))
+    try shot(ProfileEditor(name:"Rose",photo:avatar,save:{_,_ in preconditionFailure()}),"editor",350,310)
+    accounts.session=nil
+    try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"profile-guest",960,680)
+    print("PASS settings routing, profile counts and presentation")
     let updates=Updates()
     updates.newer="1.3.0"
     try shot(UpdatePanel(model:updates),"updates",410,310)

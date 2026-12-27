@@ -8,6 +8,8 @@ You can listen as a guest. Your guest library, artwork, search history, local fi
 
 ## Optional account
 
+The optional display name and resized profile image stay in local preferences for each profile. They remain on the Mac after sign-out. Clear them in Edit Profile before signing out to remove them from those preferences.
+
 Opening Account checks whether Google sign-in is enabled on the Scarrlett Supabase project. During testing, your browser handles Google authentication. Supabase receives the identity information returned by Google, including your email address and account identifier. The app uses the Supabase user ID to separate accounts. The local session is kept in macOS Keychain. Scarrlett never asks for your Google password or for access to your Gmail, Google Drive or private YouTube library.
 
 The library database is hosted by Supabase in Singapore. Signed-in edits can include public recording IDs, titles, artists, album metadata, artwork references, reactions and timestamps, playlist names and order, saved collections, lyric styles, timing corrections and appearance, lyrics visibility and autoplay choices. Cloud access is limited by the signed-in account. Project administrators can administer the database. This is not end-to-end encryption.

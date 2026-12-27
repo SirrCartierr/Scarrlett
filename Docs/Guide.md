@@ -2,6 +2,12 @@
 
 [Scarrlett releases](https://github.com/SirrCartierr/Scarrlett/releases) · [Back to the README](../README.md)
 
+## Profile & Settings (source builds after preview 4)
+
+Choose **More → Profile & Settings** to see your library counts. Select a count to open that Library tab. **Edit Profile** saves a display name and a resized copy of a picture on this Mac. Guest and signed-in profiles have separate settings. Clear the name or remove the photo and save to restore the defaults.
+
+Press **⌘,** to open General. Press **/** in the settings window to search, then use the arrow keys and Return to jump to a result. Narrow windows have a section picker instead of the sidebar. **Account & Sync** manages sign-in, guest saves and sync conflicts. **Privacy & Data** controls history and resume sync and includes library export.
+
 ## First listen
 
 1. Select a Quick Pick on Home. Listen Again, Made for You and Similar Artists appear as listening history and related music become available.
@@ -28,7 +34,7 @@ Choose **Save to Library** from a collection menu to bookmark albums, artists or
 
 ### Optional sign-in
 
-Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google**. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
+Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google** in preview 4 or **Profile & Settings → Account & Sync → Continue with Google** in newer source builds. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
 
 Use **Sync Now** and check the last successful sync. If you see edits waiting, keep the app open online. When both Macs edit the same item, choose which copy to keep. To continue on another Mac, sign in with the same Google account and wait for sync. Turn on the optional history and resume switches on each Mac where you want those features. Resuming a saved queue loads it paused.
 

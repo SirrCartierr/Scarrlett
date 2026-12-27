@@ -192,6 +192,13 @@ enum Credential {
   var player:Player
   var session:CloudSession?
   var accountOpen=false
+  var settingsPage = SettingsPage.profile
+  var settingsQuery = ""
+  func selectSettings(_ page:SettingsPage) {
+    settingsQuery=""
+    settingsPage=page
+  }
+  var editFromSettings=false
   var busy=false
   var note=""
   var mergePrompt=false
@@ -247,7 +254,7 @@ enum Credential {
         guard next.library.available else {throw StoreFailure.write}
         try Credential.save(fresh)
         player.library.changed=nil;player.detach()
-        generation=UUID();session=fresh;player=next;busy=false;accountOpen=true;bind()
+        generation=UUID();session=fresh;player=next;busy=false;selectSettings(.account);accountOpen=true;bind()
       } catch is CancellationError {note="Sign-in cancelled."}
       catch StoreFailure.noConfig {note="Google sign-in is awaiting provider setup. Your local library is available."}
       catch StoreFailure.write {note="Couldn’t store the session or open the library on this Mac."}

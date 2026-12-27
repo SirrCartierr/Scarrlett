@@ -1,6 +1,7 @@
 import SwiftUI
 
 @main struct Scarrlett: App {
+  @Environment(\.openWindow) private var openWindow
   @State private var accounts=Accounts()
   private var p:Player {accounts.player}
   @State private var updates=Updates.shared
@@ -9,7 +10,9 @@ import SwiftUI
       Deck(p:p,accounts:accounts)
         .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
         .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
-        .sheet(isPresented:$accounts.accountOpen) {AccountPanel(accounts:accounts)}
+        .onChange(of:accounts.accountOpen,initial:true) {
+          if accounts.accountOpen { openWindow(id:"settings"); accounts.accountOpen=false }
+        }
         .sheet(isPresented:$updates.panel) {UpdatePanel(model:updates)}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
           accounts.sync()
@@ -25,7 +28,16 @@ import SwiftUI
     .commands {
       CommandGroup(after:.appInfo) {
         Button("Check for Updates…"){updates.check(manual:true)}
-        Button("Account…"){accounts.accountOpen=true}.keyboardShortcut(",")
+        Button("Profile…"){accounts.selectSettings(.profile); openWindow(id:"settings")}
+      }
+    }
+    Window("Profile & Settings", id:"settings") {
+      AccountPanel(accounts:accounts).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults)
+        .frame(minWidth:410,minHeight:410)
+    }.defaultSize(width:960,height:680).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
+    .commands {
+      CommandGroup(replacing:.appSettings) {
+        Button("Settings…"){accounts.selectSettings(.general); openWindow(id:"settings")}.keyboardShortcut(",")
       }
     }
     Window("Mini Player", id: "mini") {
@@ -77,6 +89,7 @@ struct Deck: View {
   @State private var queue = false
   @State private var focus = false
   @FocusState private var typing:Bool
+  @AppStorage("profile.photo") private var profileData=Data()
   @AppStorage("lyricsVisible") private var lyrics = true
   @AppStorage("look") private var look = Look.original
   @Environment(\.openWindow) private var openWindow
@@ -195,7 +208,13 @@ struct Deck: View {
           .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
           .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
         Menu {
-          Button("Account…",systemImage:"person.crop.circle"){accounts?.accountOpen=true}
+          Button {
+            closeSearch()
+            accounts?.selectSettings(.profile)
+            openWindow(id:"settings")
+          } label: {
+            Label {Text("Profile & Settings…")} icon: {ProfileAvatar(data:profileData,size:18)}
+          }
           Button("Playlists",systemImage:"music.note.list") {
             closeSearch()
             withAnimation(motion) { d.showLibrary(.playlists) }
@@ -270,7 +289,7 @@ struct Deck: View {
     }.animation(motion,value:d.path.last?.id)
   }
 
-  var body: some View {
+  private var playerSurface: some View {
     VStack(spacing:14) {
       header
       HStack(spacing:18) {
@@ -347,6 +366,9 @@ struct Deck: View {
         }
       }
     }
+  }
+  var body:some View {
+    playerSurface.onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
     .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}
