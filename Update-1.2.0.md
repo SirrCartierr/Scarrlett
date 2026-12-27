@@ -1,4 +1,23 @@
-# Scarrlett 1.2.0 Preview 5
+# Scarrlett 1.2.0 Preview 6
+
+**Build 23 · Apple silicon · macOS 26 or later**
+
+Click your avatar or open **More → Profile & Settings** to try the new Liquid Glass profile.
+
+- Scarrlett’s crimson waves and album colours now appear behind the profile.
+- The portrait shows your photo or initials. Edit Profile uses the same glass controls as the player.
+- Library shortcuts adapt to the window width. Listening time and favourite artists have separate panels.
+- Higher contrast and reduced transparency use solid panels for legibility.
+
+### Installation
+
+Back up your library and keep a copy of the previous app. Download **Scarrlett-1.2.0.zip**, quit Scarrlett, unzip and replace the app. Previews 4 and 5 can find this release through **Check for Updates**. Installation is manual.
+
+This preview is ad hoc signed and has no Apple notarisation. Gatekeeper may block it. An in-place upgrade from Preview 5 has not been tested. The stable release remains 1.1.8.
+
+[User guide](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Guide.md) · [Privacy](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Privacy.md)
+
+## Preview 5
 
 **Build 22 · Apple silicon · macOS 26 or later**
 

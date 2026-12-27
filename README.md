@@ -2,23 +2,24 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download 1.1.8 stable](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · **[Try 1.2.0 preview 5](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.2.0-beta.5)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.2.0.md)
+**[Download 1.1.8 stable](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.1.8/Scarrlett-1.1.8.zip)** · **[Try 1.2.0 preview 6](https://github.com/SirrCartierr/Scarrlett/releases/tag/v1.2.0-beta.6)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.2.0.md)
 
 ![Scarrlett showing After Rain in Now Playing, with rose word highlights, album artwork and a glass playback bar](Docs/now-playing.jpg)
 
 *Try this view with **More → Preview**, then select **Lyrics Style → Garnet**.*
 
-## What’s new in 1.2.0 preview 5 · build 22
+## What’s new in 1.2.0 preview 6 · build 23
 
 <img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s scarlet spider lily on black">
 
+- **Liquid Glass profile.** The profile and editor now use glass controls, a framed portrait and Scarrlett’s crimson waves. Library shortcuts adapt to narrow windows.
 - **Profile & Settings.** Click the avatar or press **⌘,**. Edit your profile, view listening time and favourite artists, search settings and create themes. Signed-in profile edits sync separately from your library.
 - **Listening controls.** Tune local audio with a three-band equalizer, level normalization and crossfade. Choose a streaming quality preference, set the mini player width and manage offline audio in Downloads.
 - **Library replaces the Liked Songs tab.** Your hearts are the first thing you see. Switch between Liked Songs, Playlists, Albums, Artists and Saved Playlists. Search within any section while your music keeps playing.
 - **Your playlists.** Choose **New Playlist** in Library or **Add to Playlist** beside a liked streaming track. Reorder songs, include repeats and pick a cover. **More → Playlists** jumps straight to your lists.
 - **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
 - **Optional accounts.** Google sign-in, guest merge and library sync have been checked on one Mac, including a relaunch with build 21. Access is still in testing. Open **More → Profile & Settings → Account & Sync → Continue with Google**. Choose **Merge my saves** to copy guest likes and playlists. Keep a JSON backup while recovery on a second physical Mac is being verified. Public playback and local playlists work without an account.
-- **Update reminders.** Manually install preview 5 to receive daily checks for newer previews and stable releases. A rose dot on **More** points to the download. Installation is manual. Version 1.1.8 and previews 1–3 cannot announce preview 5.
+- **Update reminders.** Manually install preview 6 to receive daily checks for newer previews and stable releases. A rose dot on **More** points to the download. Installation is manual. Version 1.1.8 and previews 1–3 cannot announce preview 6.
 
 [What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
 

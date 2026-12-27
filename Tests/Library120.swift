@@ -98,6 +98,10 @@ import SwiftUI
     precondition(PublishedVersion.newest([publication("v1.10.0")],after:"1.2.0")=="1.10.0")
     precondition(PublishedVersion.newest([publication("v1.2.0")],after:"1.2.0-beta.4")=="1.2.0")
     precondition(PublishedVersion.newest([publication("v1.2.0-beta.5",false,true)],after:"1.2.0-beta.4")=="1.2.0-beta.5")
+    let glass = [publication("v1.2.0-beta.6",false,true)]
+    precondition(PublishedVersion.newest(glass,after:"1.2.0-beta.5")=="1.2.0-beta.6")
+    precondition(PublishedVersion.newest(glass,after:"1.2.0-beta.6")==nil)
+    precondition(PublishedVersion.newest(glass,after:"1.1.8")==nil)
     let previews = [publication("v1.2.0-beta.10",false,true),publication("v1.2.0-beta.9",false,true),
                     publication("v1.3.0-beta.1",false,true,false),publication("v1.3.0-beta.2",true,true),
                     publication("v1.3.0-beta.3"),publication("v1.3.0-beta.4/other",false,true)]
