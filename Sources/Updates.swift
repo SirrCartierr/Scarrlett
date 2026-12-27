@@ -55,8 +55,8 @@ struct PublishedVersion: Decodable {
   let previewNumber = Bundle.main.infoDictionary?["ScarrlettPreviewNumber"] as? Int
   var preview: Bool { previewNumber != nil }
   var installed: String { version + (previewNumber.map { "-beta.\($0)" } ?? "") }
-  let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
-  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "24"
+  let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0"
+  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "25"
   var panel=false
   var checking=false
   var message=""
@@ -175,6 +175,7 @@ struct PublishedVersion: Decodable {
 
 struct UpdatePanel:View {
   @Bindable var model:Updates
+  var embedded=false
   var body:some View {
     VStack(alignment:.leading,spacing:15) {
       HStack(spacing:14){
@@ -201,9 +202,9 @@ struct UpdatePanel:View {
       HStack {
         Button("Check for Updates…"){model.check(manual:true)}.disabled(model.checking)
         Spacer()
-        Button("Done"){model.panel=false}.keyboardShortcut(.cancelAction)
+        if !embedded {Button("Done"){model.panel=false}.keyboardShortcut(.cancelAction)}
       }.buttonStyle(CollectionButton())
-    }.buttonStyle(CollectionButton()).padding(22).frame(width:410).settingsGlass()
-      .padding(14).background(CrimsonSilk(moving:false)).preferredColorScheme(.dark)
+    }.buttonStyle(CollectionButton()).padding(embedded ? 0:22).frame(width:embedded ? nil:410)
+      .padding(embedded ? 0:14).preferredColorScheme(.dark)
   }
 }

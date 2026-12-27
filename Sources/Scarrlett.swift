@@ -13,10 +13,9 @@ import SwiftUI
       Deck(p:p,accounts:accounts)
         .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
-        .onChange(of:accounts.accountOpen,initial:true) {
-          if accounts.accountOpen { openWindow(id:"settings"); accounts.accountOpen=false }
+        .onChange(of:updates.panel) {
+          if updates.panel {accounts.selectSettings(.general);openWindow(id:"player")}
         }
-        .sheet(isPresented:$updates.panel) {UpdatePanel(model:updates)}
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
           accounts.sync()
         }
@@ -28,28 +27,21 @@ import SwiftUI
         NSApp.activate(ignoringOtherApps: true)
         if CommandLine.arguments.contains("--sign-in"),!handledSignInRequest {
           accounts.selectSettings(.account)
-          openWindow(id:"settings")
+          handledSignInRequest=true
+          Task { @MainActor in
+            await Task.yield()
+            if accounts.session==nil {accounts.signIn()}
+          }
         }
       }
     }.windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 686)
     .commands {
       CommandGroup(after:.appInfo) {
         Button("Check for Updates…"){updates.check(manual:true)}
-        Button("Profile…"){accounts.selectSettings(.profile); openWindow(id:"settings")}
+        Button("Profile…"){accounts.selectSettings(.profile); openWindow(id:"player")}
       }
-    }
-    Window("Profile & Settings", id:"settings") {
-      AccountPanel(accounts:accounts).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
-        .frame(minWidth:410,minHeight:410)
-        .task {
-          guard CommandLine.arguments.contains("--sign-in"),!handledSignInRequest else{return}
-          handledSignInRequest=true
-          if accounts.session==nil {accounts.signIn()}
-        }
-    }.defaultSize(width:960,height:680).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
-    .commands {
       CommandGroup(replacing:.appSettings) {
-        Button("Settings…"){accounts.selectSettings(.general); openWindow(id:"settings")}.keyboardShortcut(",")
+        Button("Settings…"){accounts.selectSettings(.general); openWindow(id:"player")}.keyboardShortcut(",")
       }
     }
     Window("Mini Player", id: "mini") {
@@ -59,6 +51,8 @@ import SwiftUI
 }
 
 struct Mini: View {
+  @AppStorage("allSpaces") private var allSpaces=false
+  @AppStorage("nextLyric") private var nextLyric=false
   let p: Player
   @AppStorage("miniWidth") var miniWidth=490.0
   @AppStorage("floating") var floating=true
@@ -71,6 +65,9 @@ struct Mini: View {
         Text(p.info?.title ?? p.source).font(.headline)
         if let i = p.active, p.sheet.lines.indices.contains(i) {
           Text(p.sheet.lines[i].words).foregroundStyle(.secondary)
+          if nextLyric,p.sheet.lines.indices.contains(i+1) {
+            Text(p.sheet.lines[i+1].words).font(.caption).foregroundStyle(.secondary)
+          }
         } else {
           Text(p.info?.artist ?? "Open Scarrlett").foregroundStyle(.secondary)
         }
@@ -79,7 +76,7 @@ struct Mini: View {
       Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
         openWindow(id: "player")
       }.labelStyle(.iconOnly).buttonStyle(.glass)
-    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating)).background(Aura(p: p, look: look)).foregroundStyle(
+    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look)).foregroundStyle(
       .white
     ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
   }
@@ -87,9 +84,17 @@ struct Mini: View {
 
 private struct MiniLevel:NSViewRepresentable {
   var floating:Bool
+  var allSpaces:Bool
   func makeNSView(context:Context)->NSView {NSView()}
   func updateNSView(_ view:NSView,context:Context){
-    DispatchQueue.main.async {view.window?.level=floating ? .floating:.normal}
+    DispatchQueue.main.async {
+      guard let window=view.window else{return}
+      window.level=floating ? .floating:.normal
+      if allSpaces {
+        window.collectionBehavior.remove(.moveToActiveSpace)
+        window.collectionBehavior.insert(.canJoinAllSpaces)
+      } else {window.collectionBehavior.remove(.canJoinAllSpaces)}
+    }
   }
 }
 
@@ -105,13 +110,16 @@ struct Deck: View {
   var accounts:Accounts?=nil
   private var updates:Updates {Updates.shared}
   private var d:Discovery { p.browser }
+  @AppStorage("pinMain") private var pinMain=false
+  @State private var resumeSearch=false
+  private var covered:Bool {accounts?.showingSettings == true}
   @State private var options = false
   @State private var editor:StyleEdit?
   @State private var showWait=false
   @State private var queue = false
   @State private var focus = false
   @FocusState private var typing:Bool
-  @AppStorage("profileAccent") private var profileAccent=0xff4278
+  @AppStorage("profileAccent") private var profileAccent=Palette.gold
   @AppStorage("profile.photo") private var profileData=Data()
   @AppStorage("lyricsVisible") private var lyrics = true
   @AppStorage("look") private var look = Look.original
@@ -154,6 +162,7 @@ struct Deck: View {
       if !edit.cancelNaming() { closeEditor(save:false) }
       return
     }
+    if covered { accounts?.closeSettings(); return }
     withAnimation(motion) {
       if typing || d.showingSuggestions { closeSearch() }
       else if focus { focus = false }
@@ -201,7 +210,7 @@ struct Deck: View {
         } label: {
           HStack(spacing:6) {
             Image(systemName:dest.symbol)
-              .foregroundStyle(dest == .library ? Color.pink : dest == .player ? Color(rgb:0xff6681) : .white)
+              .foregroundStyle(dest == .library ? Palette.champagne : dest == .player ? Palette.champagne : .white)
             if !compact { Text(LocalizedStringKey(dest.rawValue)) }
           }.font(.system(size:13,weight:.semibold))
             .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
@@ -234,7 +243,6 @@ struct Deck: View {
           Button {
             closeSearch()
             accounts?.selectSettings(.profile)
-            openWindow(id:"settings")
           } label:{
             ProfileAvatar(data:profileData,size:28).overlay(Circle().stroke(Color(rgb:profileAccent),lineWidth:1.5))
           }.buttonStyle(.plain).help("Profile").accessibilityLabel("Profile")
@@ -243,7 +251,6 @@ struct Deck: View {
           Button {
             closeSearch()
             accounts?.selectSettings(.profile)
-            openWindow(id:"settings")
           } label: {
             Label {Text("Profile & Settings…")} icon: {ProfileAvatar(data:profileData,size:18)}
           }
@@ -265,7 +272,7 @@ struct Deck: View {
         } label:{ Image(systemName:"ellipsis") }
           .menuIndicator(.hidden).fixedSize().help(updates.newer==nil ? "More":"Scarrlett update available").buttonStyle(.glass).controlSize(.large)
           .accessibilityLabel(updates.newer==nil ? "More":"Scarrlett update available")
-          .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(.pink).frame(width:7,height:7).allowsHitTesting(false)}}
+          .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(Palette.champagne).frame(width:7,height:7).allowsHitTesting(false)}}
       }.frame(width:w,height:44)
     }.frame(height:44).zIndex(3)
   }
@@ -323,6 +330,7 @@ struct Deck: View {
 
   private var playerSurface: some View {
     VStack(spacing:14) {
+      VStack(spacing:14) {
       header
       HStack(spacing:18) {
         pages.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -345,6 +353,19 @@ struct Deck: View {
           Button("Dismiss") { p.error = "" }
         }.font(.callout)
       }
+      }
+      .opacity(covered ? 0:1)
+      .disabled(covered).allowsHitTesting(!covered).accessibilityHidden(covered)
+      .overlay {
+        if let accounts,covered {
+          AccountPanel(accounts:accounts)
+            .environment(\.colorScheme,.dark)
+            .clipShape(.rect(cornerRadius:20))
+            .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.16)).allowsHitTesting(false))
+            .transition(.opacity)
+        }
+      }
+      .animation(reduced ? nil:.easeOut(duration:0.18),value:covered)
       if p.info != nil {
         PlayBar(p:p,lyrics:$lyrics,focus:$focus,queue:$queue,art:art,open:showPlayer)
           .anchorPreference(key:PlayBarBounds.self,value:.bounds) { $0 }
@@ -381,7 +402,7 @@ struct Deck: View {
           }
         }.keyboardShortcut("k")
         Button("Back",action:back).keyboardShortcut(.escape,modifiers:[])
-      }.opacity(0).accessibilityHidden(true)
+      }.disabled(covered).opacity(0).accessibilityHidden(true)
     }
     .defaultFocus($typing,false)
     // The modal owns the keyboard, pointer and accessibility focus. Keep
@@ -401,6 +422,11 @@ struct Deck: View {
   }
   var body:some View {
     playerSurface.tint(Color(rgb:profileAccent)).onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
+    .background(PlayerAnchor(accounts:accounts,pinned:pinMain))
+    .onChange(of:covered) {
+      if covered { resumeSearch=typing; typing=false; options=false }
+      else if resumeSearch { typing=true;resumeSearch=false }
+    }
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
     .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}
@@ -430,5 +456,37 @@ extension View {
           colors: [.white.opacity(0.30), .white.opacity(0.09), .white.opacity(0.19)],
           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1
       ).allowsHitTesting(false))
+  }
+}
+
+private struct PlayerAnchor:NSViewRepresentable {
+  let accounts:Accounts?
+  let pinned:Bool
+  func makeNSView(context:Context)->NSView { Anchor(accounts) }
+  func updateNSView(_ view:NSView,context:Context) {
+    (view as? Anchor)?.pinned=pinned
+  }
+  final class Anchor:NSView {
+    weak var accounts:Accounts?
+    var pinned=false {didSet{if oldValue != pinned {window?.level=pinned ? .floating:.normal}}}
+    private var monitor:Any?
+    init(_ accounts:Accounts?) { self.accounts=accounts;super.init(frame:.zero) }
+    required init?(coder:NSCoder){nil}
+    override func viewDidMoveToWindow(){
+      super.viewDidMoveToWindow()
+      if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
+      guard let window,let accounts else{return}
+      accounts.attachPlayer(window)
+      window.level=pinned ? .floating:.normal
+      monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+        guard let self, let accounts=self.accounts, accounts.showingSettings,
+              let window=self.window,window.isKeyWindow,window.attachedSheet==nil,
+              !accounts.player.editingStyle,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask)==[.command],
+              event.charactersIgnoringModifiers=="w" else{return event}
+        accounts.closeSettings()
+        return nil
+      }
+    }
   }
 }

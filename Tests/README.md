@@ -2,6 +2,14 @@
 
 Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the earlier release.
 
+## 1.3.0 · build 25
+
+Run the existing Library120 harness with -D OFFLINE, then run bash Tests/ui.sh Sources Scenes Scenes130 -D OFFLINE -D PREVIEW5 -D INTEGRATED. The second command renders the player and embedded settings against a synthetic track. It checks playback progress, skipping and returning to the player. The test mutes the preview through the player only.
+
+On the release Mac the Swift build, Release package, bash Tests/run.sh, Library120, Scenes and bash Tests/cloud.sh provider passed. The window harness counted titled windows across 20 opens. The four lyric boundary checks each measured zero changes in 4,884 samples. The Scenes compile-and-run command took 52.7 s with peak resident memory of 1,454,538,752 bytes including compilation. This does not measure the app’s idle memory. Initial release testing confirmed an interactive Google sign-in and sync on one Mac. No personal account data was used in screenshots.
+
+The arm64 ZIP passed strict ad hoc signature verification. No notarization or signed automatic update feed. VoiceOver, multi-Space window interaction, full keyboard traversal, physical two-Mac recovery and replacing an installed app remain unverified. The command-line render harness has no translation bundle and cannot validate the full Malay layout. See the [settings coverage report](../Docs/Settings-1.3.0.md).
+
 ## 1.2.0 preview 5 · build 22
 
 The debug and release targets compiled. The extracted arm64 ZIP passed strict ad hoc signature verification and contains the preview 5 flag, macOS 26 minimum, icons and English and Malay strings. The standard playback and lyrics suite passed. The Library120 harness covers profile serialization, image checks, settings routing, update eligibility, isolation and muted local crossfade and gapless handoffs. The profile RPC passed a rolled-back two-owner write, conflict and isolation check. Google provider availability was confirmed. Interactive Google login, live account switching, two-Mac recovery, login at startup and an in-place upgrade remain unverified.

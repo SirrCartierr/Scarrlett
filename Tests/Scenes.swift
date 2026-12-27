@@ -54,6 +54,42 @@ import SwiftUI
       try shot("width-"+String(width),Deck(p:p,accounts:account),Double(width),520)
     }
     #endif
+    #if INTEGRATED
+    let session=Accounts(guest:p)
+    let deck=Deck(p:p,accounts:session)
+    session.selectSettings(.profile)
+    for width in [750,820,930,1096,1300,1060,1440] {
+      try shot("embedded-"+String(width),deck,Double(width),width==1060 ? 686:width==1440 ? 900:520)
+    }
+    session.selectSettings(.appearance)
+    try shot("embedded-ms",deck.environment(\.locale,Locale(identifier:"ms")),930,520,contrast:true)
+    session.settingsQuery="lyrics"
+    try shot("embedded-search",deck,820,520)
+    session.closeSettings()
+    let active=NSHostingView(rootView:deck)
+    let owner=NSWindow(contentRect:NSRect(x:0,y:0,width:1060,height:686),styleMask:[.titled],backing:.buffered,defer:false)
+    owner.contentView=active
+    p.startClock()
+    p.control(.volume(0))
+    p.seek(1)
+    if !p.playing {p.control(.toggle)}
+    for page in [SettingsPage.general,.appearance,.profile,.playback,.lyrics] {
+      session.selectSettings(page)
+      active.layoutSubtreeIfNeeded()
+      pause(0.32)
+      precondition(p.playing && session.showingSettings && p === session.player)
+    }
+    precondition(p.time>1.5)
+    p.control(.next)
+    pause(0.2)
+    precondition(session.showingSettings && p.playing && p.time<1.5)
+    session.closeSettings()
+    precondition(p.browser.now && p.playing)
+    p.control(.toggle)
+    p.seek(10.1)
+    owner.contentView=nil
+    print("PASS embedded settings playback clock, skip and return")
+    #endif
     try shot("mini",Mini(p:p),490,98)
     #if BASE
     try shot("03-before",Deck(p:p))

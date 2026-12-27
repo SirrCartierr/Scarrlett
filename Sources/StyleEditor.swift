@@ -264,7 +264,7 @@ struct StyleEditor:View {
               VStack(spacing:1) {
                 Text("Aa").font(.system(size:19,weight:preset == .ink ? .medium:.bold,design:template.face=="Rounded" ? .rounded:.default))
                   .foregroundStyle(preset == .pulse ? template.tones[1].color:template.tones[0].color)
-                  .shadow(color:.pink.opacity(template.glow),radius:4)
+                  .shadow(color:Palette.champagne.opacity(template.glow),radius:4)
                 if preset == .garnet {
                   Capsule().fill(LinearGradient(colors:[template.tones[1].color,template.tones[4].color],startPoint:.leading,endPoint:.trailing)).frame(width:20,height:2)
                 }

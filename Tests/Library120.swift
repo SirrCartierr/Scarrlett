@@ -217,6 +217,43 @@ import SwiftUI
     defaults.set(false,forKey:"profile.pending")
     defaults.removeObject(forKey:"profile.photo")
     try shot(Deck(p:player,accounts:accounts).defaultAppStorage(defaults),"profile-button",1060,686)
+    second.set(0xff4278,forKey:"profileAccent")
+    Palette.migrate(second)
+    precondition(second.integer(forKey:"previousAccent")==0xff4278 && second.integer(forKey:"profileAccent")==Palette.gold)
+    second.set(0x113355,forKey:"profileAccent")
+    Palette.migrate(second)
+    precondition(second.integer(forKey:"profileAccent")==0x113355)
+    precondition(SettingItem.matches("Équaliser")==[.eq] && SettingItem.matches("log masuk google")==[.sync])
+    let integrated=Deck(p:player,accounts:accounts).defaultAppStorage(defaults)
+    let host=NSHostingView(rootView:integrated)
+    let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1060,height:686),styleMask:[.titled],backing:.buffered,defer:false)
+    window.contentView=host
+    host.layoutSubtreeIfNeeded()
+    let count=NSApp.windows.filter{$0.styleMask.contains(.titled)}.count
+    for _ in 0..<20 {
+      accounts.selectSettings(.general)
+      host.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until:Date().addingTimeInterval(0.04))
+      precondition(accounts.showingSettings && accounts.player === player && NSApp.windows.filter{$0.styleMask.contains(.titled)}.count==count)
+      accounts.closeSettings()
+      RunLoop.main.run(until:Date().addingTimeInterval(0.04))
+    }
+    window.contentView=nil
+    print("PASS integrated Settings x20 and accent migration")
+    accounts.selectSettings(.general)
+    for w:CGFloat in [750,820,930,1096,1300,1060,1440] {
+      try shot(integrated,"deck-setup-\(Int(w))",w,w==1060 ? 686:w==1440 ? 900:520)
+    }
+    accounts.selectSettings(.profile)
+    try shot(integrated,"deck-profile",1060,686)
+    accounts.editingProfile=true
+    try shot(integrated,"deck-edit",750,520)
+    accounts.editingProfile=false
+    accounts.selectSettings(.account)
+    try shot(integrated,"deck-account",930,520)
+    accounts.settingsQuery="zzznothing"
+    try shot(integrated,"deck-empty",820,520)
+    accounts.closeSettings()
     defaults.set(root.path,forKey:"offlineFolder")
     for page in SettingsPage.allCases {
       accounts.settingsPage=page

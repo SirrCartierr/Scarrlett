@@ -131,6 +131,7 @@ enum Credential {
   }
 }
 @MainActor final class LoginWindow:NSObject,ASWebAuthenticationPresentationContextProviding {
+  weak var anchor:NSWindow?
   private var web:ASWebAuthenticationSession?
   private var attempt:UUID?
   private var waiting:CheckedContinuation<URL,Error>?
@@ -155,11 +156,12 @@ enum Credential {
     finish(attempt,url:nil)
   }
   func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
-    NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
+    anchor ?? NSApp.keyWindow ?? NSApp.mainWindow ?? ASPresentationAnchor()
   }
   func authenticate()async throws->CloudSession {
     guard web==nil else{throw StoreFailure.invalid}
     guard try await Cloud.googleEnabled() else{throw StoreFailure.noConfig}
+    try Task.checkCancellation()
     let verifier=try Cloud.verifier()
     let id=UUID()
     let timeout=Task { @MainActor [weak self] in
@@ -191,7 +193,26 @@ enum Credential {
   let guest:Player
   var player:Player
   var session:CloudSession?
-  var accountOpen=false
+  var showingSettings=false
+  var compactList=false
+  var editingProfile=false
+  var signingIn=false
+  var closeRequest=0
+  func attachPlayer(_ window:NSWindow) {
+    login.anchor=window
+    window.isMovableByWindowBackground=false
+  }
+  func cancelLogin() {
+    guard signingIn else{return}
+    work?.cancel()
+    login.cancel()
+  }
+  func closeSettings() {
+    if editingProfile { closeRequest += 1; return }
+    showingSettings=false
+    settingsQuery=""
+    Updates.shared.panel=false
+  }
   var profileConflict:RemoteProfile?
   var pendingProfile:Bool {store.defaults.bool(forKey:"profile.pending")}
   func saveProfile(_ name:String,_ photo:Data) {
@@ -214,6 +235,9 @@ enum Credential {
   var settingsPage = SettingsPage.profile
   var settingsQuery = ""
   func selectSettings(_ page:SettingsPage) {
+    guard !editingProfile else{return}
+    compactList=false
+    showingSettings=true
     settingsQuery=""
     settingsPage=page
   }
@@ -231,6 +255,7 @@ enum Credential {
     let base=URL.applicationSupportDirectory.appending(path:"Scarrlett")
     let path=owner.map{base.appending(path:"Accounts/"+$0.uuidString)} ?? base
     let storage=owner.map{UserDefaults(suiteName:"com.sirrcartierr.scarrlett."+$0.uuidString)!} ?? .standard
+    Palette.migrate(storage)
     let library=CollectionStore(directory:path,defaults:storage,owner:owner)
     let likes=Likes(storage,directory:path.appending(path:"Covers"))
     return Player(library:library,likes:likes,choices:LyricChoices(directory:path.appending(path:"Matches")))
@@ -264,10 +289,10 @@ enum Credential {
   }
   func signIn() {
     guard !busy else{return}
-    busy=true;note=""
+    busy=true;signingIn=true;note=""
     let mark=generation
     work=Task {
-      defer {if generation==mark{busy=false}}
+      defer {signingIn=false;if generation==mark{busy=false}}
       do {
         let fresh=try await login.authenticate()
         guard generation==mark,!Task.isCancelled else{return}
@@ -276,9 +301,9 @@ enum Credential {
         }
         let next=Self.make(fresh.user.id)
         guard next.library.available else {throw StoreFailure.write}
-        try Credential.save(fresh)
+        do {try Credential.save(fresh)} catch {note="Couldn’t save your session in Keychain.";return}
         player.library.changed=nil;player.detach()
-        generation=UUID();session=fresh;player=next;busy=false;selectSettings(.account);accountOpen=true;bind()
+        generation=UUID();session=fresh;player=next;busy=false;selectSettings(.account);bind()
       } catch is CancellationError {note="Sign-in cancelled."}
       catch StoreFailure.noConfig {note="Google sign-in is awaiting provider setup. Your local library is available."}
       catch StoreFailure.write {note="Couldn’t store the session or open the library on this Mac."}

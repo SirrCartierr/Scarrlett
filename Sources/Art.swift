@@ -179,6 +179,7 @@ private struct VisibilityProbe:NSViewRepresentable {
   func updateNSView(_ nsView:Probe,context:Context) {}
 }
 struct Aura: View {
+  @AppStorage("flatBackdrop") private var flat=false
   let p: Player
   let look: Look
   var nowPlaying=false
@@ -199,11 +200,11 @@ struct Aura: View {
       let w=geo.size.width, h=geo.size.height
       ZStack {
         Color(rgb:0x050304)
-        if art == nil {
+        if !flat && art == nil {
           CrimsonSilk(moving:animate)
           Color.black.opacity(max(0,min(0.29,(0.78-brightness)*0.48)))
         }
-        if let art {
+        if !flat, let art {
           ZStack {
             Color(rgb:0x050304)
             if solid || economise {
@@ -295,5 +296,18 @@ struct Album: View {
         }
       }.id(p.uri ?? p.info?.key).transition(.opacity).frame(maxWidth: .infinity, alignment: look == .material ? .center : .leading)
     }.frame(width: side).animation(reduce ? nil:.easeOut(duration:0.25),value:p.uri)
+  }
+}
+
+enum Palette {
+  static let gold=0xe8ba74
+  static var champagne:Color {Color(rgb:gold)}
+  static func migrate(_ defaults:UserDefaults) {
+    guard !defaults.bool(forKey:"accentMigrated130") else{return}
+    if defaults.integer(forKey:"profileAccent")==0xff4278 {
+      defaults.set(0xff4278,forKey:"previousAccent")
+      defaults.set(gold,forKey:"profileAccent")
+    }
+    defaults.set(true,forKey:"accentMigrated130")
   }
 }

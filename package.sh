@@ -9,7 +9,7 @@ xcodebuild -project Scarrlett.xcodeproj -scheme Scarrlett -configuration Release
 app="$derived/Build/Products/Release/Scarrlett.app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 if [[ ${SCARRLETT_PREVIEW:-0} == 1 ]]; then
-  plutil -replace ScarrlettPreviewNumber -integer 7 "$app/Contents/Info.plist"
+  plutil -replace ScarrlettPreviewNumber -integer 1 "$app/Contents/Info.plist"
   plutil -replace ScarrlettPreview -bool YES "$app/Contents/Info.plist"
 else
   plutil -remove ScarrlettPreviewNumber "$app/Contents/Info.plist" 2>/dev/null || true

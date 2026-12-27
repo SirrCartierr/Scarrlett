@@ -1510,7 +1510,7 @@ extension AVAudioPlayer:FilePlayback {}
   }
   func configure(_ d:UserDefaults){
     for (i,key) in ["bass","mid","treble"].enumerated(){
-      eq.bands[i].gain=Float(max(-12,min(12,d.double(forKey:key))))
+      eq.bands[i].gain=d.bool(forKey:"eqDisabled") ? 0 : Float(max(-12,min(12,d.double(forKey:key))))
     }
     adjustment=max(0,eq.bands.map(\.gain).max() ?? 0)
     normalized=d.bool(forKey:"normalize")

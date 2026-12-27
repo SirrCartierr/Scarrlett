@@ -74,7 +74,7 @@ struct AddToMix:View {
               ForEach(p.library.mixes.filter{query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)}){ mix in
                 Button {selected=mix.id} label:{
                   HStack {MixArt(store:p.library,mix:mix,size:34);Text(mix.name).lineLimit(1);Spacer()
-                    if selected==mix.id {Image(systemName:"checkmark").foregroundStyle(.pink)}
+                    if selected==mix.id {Image(systemName:"checkmark").foregroundStyle(Palette.champagne)}
                   }.padding(6).contentShape(Rectangle())
                 }.buttonStyle(.plain)
               }
@@ -84,7 +84,7 @@ struct AddToMix:View {
       }
       TextField("New playlist name",text:$name).textFieldStyle(.roundedBorder)
         .onChange(of:name) {selected=nil}
-      if !p.library.issue.isEmpty {Text(p.library.issue).foregroundStyle(.pink)}
+      if !p.library.issue.isEmpty {Text(p.library.issue).foregroundStyle(Palette.champagne)}
       HStack {
         Spacer()
         Button("Cancel"){dismiss()}.keyboardShortcut(.cancelAction)
@@ -228,7 +228,7 @@ struct MyLibrary: View {
             browse.id(section)
           }
         }
-        if !store.issue.isEmpty { Text(store.issue).font(.callout).foregroundStyle(.pink) }
+        if !store.issue.isEmpty { Text(store.issue).font(.callout).foregroundStyle(Palette.champagne) }
       }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
     .frame(maxWidth: 1080).padding(.top, 10)
@@ -275,7 +275,7 @@ struct MyLibrary: View {
 
   private func sectionLabel(_ item: LibrarySection) -> some View {
     HStack(spacing: 6) {
-      Image(systemName: item.symbol).foregroundStyle(section == item ? Color.pink : .white.opacity(0.8))
+      Image(systemName: item.symbol).foregroundStyle(section == item ? Palette.champagne : .white.opacity(0.8))
       Text(item.rawValue)
       if section == item {
         Text("\(count)").monospacedDigit().foregroundStyle(.secondary).font(.caption.bold())
@@ -345,7 +345,7 @@ struct MyLibrary: View {
                 }.contentShape(Rectangle())
               }
               Button("Remove", systemImage: "bookmark.fill") { remove([.pin(pin)]) }
-                .labelStyle(.iconOnly).foregroundStyle(.pink).help("Remove from Library")
+                .labelStyle(.iconOnly).foregroundStyle(Palette.champagne).help("Remove from Library")
                 .accessibilityLabel("Remove " + pin.title + " from Library")
             }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
               .background(.white.opacity(0.055), in: .rect(cornerRadius: 16))

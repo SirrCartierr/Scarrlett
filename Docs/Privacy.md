@@ -1,6 +1,6 @@
 # Your library and privacy
 
-Updated for 1.2.0 preview 5.
+Updated for 1.3.0. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
 
 ## Listening without an account
 
@@ -25,8 +25,8 @@ The library database is hosted by Supabase in Singapore. Signed-in edits can inc
 
 Wait for sync before signing out. Sign Out on This Mac clears the local session and attempts to remove this account’s local library and preferences. The guest library and cloud records remain. Sign Out Everywhere also requests revocation of other refresh sessions. An already issued access token can remain valid until it expires.
 
-Remove individual items from your library and sync the changes. The server retains removal markers and operation IDs to keep disconnected Macs from replaying old edits. Account records remain until the account is deleted. The preview has no self-service account deletion. During testing, contact the person who invited you privately for account removal. Do not post your email, library, logs containing tokens or sign-in links in a public issue. Removing the Scarrlett account removes its live database rows. Provider backups, downloaded exports, other Macs and your Google account have separate lifetimes.
+Remove individual items from your library and sync the changes. The server retains removal markers and operation IDs to keep disconnected Macs from replaying old edits. Account records remain until the account is deleted. The app has no self-service account deletion. During testing, contact the person who invited you privately for account removal. Do not post your email, library, logs containing tokens or sign-in links in a public issue. Removing the Scarrlett account removes its live database rows. Provider backups, downloaded exports, other Macs and your Google account have separate lifetimes.
 
 ## Update checks
 
-With automatic checks enabled the preview contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.
+With automatic checks enabled the app contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.

@@ -2,11 +2,11 @@
 
 [Scarrlett releases](https://github.com/SirrCartierr/Scarrlett/releases) · [Back to the README](../README.md)
 
-## Profile & Settings (preview 5)
+## Profile & Settings
 
 Choose **More → Profile & Settings** to see your library counts. Select a count to open that Library tab. **Edit Profile** saves your display name and a resized image. Guest edits stay on this Mac. Saving while signed in syncs both fields to your account. A previous local profile is uploaded only when you save it. Guest and signed-in profiles have separate settings. Clear the name or remove the photo and save to restore the defaults.
 
-Press **⌘,** to open General. Press **/** in the settings window to search, then use the arrow keys and Return to jump to a result. Narrow windows have a section picker instead of the sidebar. **Account & Sync** manages sign-in, guest saves and sync conflicts. **Privacy & Data** controls history and resume sync and includes library export.
+Press **⌘,** to open General. Press **/** on the Settings page to search, then use the arrow keys and Return to jump to a result. On narrow windows click the Settings back button to see all categories. Use ⌘W to dismiss Settings. The player controls stay available below the page. **Account & Sync** manages sign-in, guest saves and sync conflicts. **Privacy & Data** controls history and resume sync and includes library export.
 
 **General** selects the opening tab, launch at login and interface language. English and a partial Bahasa Melayu translation are available. **Appearance** saves named combinations of style, brightness, motion and accent. Under **Mini Player**, adjust the width and whether the window floats.
 
@@ -42,7 +42,7 @@ Choose **Save to Library** from a collection menu to bookmark albums, artists or
 
 ### Optional sign-in
 
-Use preview 3 (build 20) or newer. Earlier previews had trouble returning from Google. The Google project is in testing. If you have test access, open **More → Account → Continue with Google** in preview 4 or **Profile & Settings → Account & Sync → Continue with Google** in preview 5. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
+The Google project is in testing. With test access, open **Profile & Settings → Account & Sync → Continue with Google**. This identifies your Scarrlett library. Google’s own playlists and likes are separate. Choose **Merge my saves** to copy your guest saves, or **Keep separate** to use the account library alone. You can return to **Review guest saves** later. The guest copy stays on this Mac and is visible to anyone using this macOS profile.
 
 Use **Sync Now** and check the last successful sync. If you see edits waiting, keep the app open online. When both Macs edit the same item, choose which copy to keep. To continue on another Mac, sign in with the same Google account and wait for sync. Turn on the optional history and resume switches on each Mac where you want those features. Resuming a saved queue loads it paused.
 
@@ -52,7 +52,7 @@ Sign out after the library has synced. Signing out removes this account’s loca
 
 Install preview 5 manually if you’re on 1.1.8 or previews 1–3. Version 1.1.8 has no checker and the earlier previews only look for stable releases.
 
-Starting with preview 4, Scarrlett checks GitHub daily for new previews and stable releases. Use **More → Updates** to manage checks or **Scarrlett → Check for Updates…** at any time. A rose dot on More points to the release. Download the ZIP and install it manually, or choose **Remind Me Tomorrow**. Notices appear after publication and the next successful check while the app is open.
+Scarrlett 1.3.0 checks GitHub daily for stable releases. Use **More → Updates** to manage checks or **Scarrlett → Check for Updates…** at any time. A gold dot on More points to the release. Download the ZIP and install it manually, or choose **Remind Me Tomorrow**. Notices appear after publication and the next successful check while the app is open.
 
 ## Queue and playback
 
