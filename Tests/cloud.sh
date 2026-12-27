@@ -1,5 +1,5 @@
 #!/bin/bash
-# Only 'provider' contacts the auth settings endpoint. No session is created.
+# Only 'provider' checks provider settings and the Google redirect. No session is created.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p .build/v1

@@ -203,6 +203,7 @@ struct UpdatePanel:View {
         Spacer()
         Button("Done"){model.panel=false}.keyboardShortcut(.cancelAction)
       }.buttonStyle(CollectionButton())
-    }.padding(24).frame(width:410).preferredColorScheme(.dark)
+    }.buttonStyle(CollectionButton()).padding(22).frame(width:410).settingsGlass()
+      .padding(14).background(CrimsonSilk(moving:false)).preferredColorScheme(.dark)
   }
 }

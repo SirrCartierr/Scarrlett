@@ -215,6 +215,10 @@ import SwiftUI
       accounts.settingsPage=page
       try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-"+page.rawValue,960,680)
     }
+    for page in [SettingsPage.general,.account,.sound,.appearance,.downloads,.lyrics] {
+      accounts.settingsPage=page
+      try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"compact-"+page.rawValue,410,480)
+    }
     accounts.settingsQuery="lyrics"
     try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-results",960,680)
     accounts.selectSettings(.profile)
@@ -253,7 +257,7 @@ import SwiftUI
     print("PASS settings routing, profile counts and presentation")
     let updates=Updates()
     updates.newer="1.3.0"
-    try shot(UpdatePanel(model:updates),"updates",410,310)
+    try shot(UpdatePanel(model:updates),"updates",438,390)
     print("PASS rendered all Library sections, narrow and empty states, long playlist, add, account and update sheets")
   }
 }

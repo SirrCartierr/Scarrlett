@@ -15,6 +15,16 @@ import Foundation
       let enabled=try await Cloud.googleEnabled()
       print("Google available:",enabled)
       guard enabled else {throw StoreFailure.noConfig}
+      // Stop at the first redirect. Never log OAuth state, codes or full URLs.
+      let verifier=try Cloud.verifier()
+      let (_,response)=try await Cloud.session.data(from:Cloud.loginURL(verifier))
+      guard let http=response as? HTTPURLResponse,(300...399).contains(http.statusCode),
+            let location=http.value(forHTTPHeaderField:"Location"),
+            let google=URLComponents(string:location),google.scheme=="https",google.host=="accounts.google.com",
+            let fields=google.queryItems,
+            fields.contains(where:{$0.name=="redirect_uri" && $0.value==Cloud.base+"/auth/v1/callback"}),
+            fields.contains(where:{$0.name=="response_type" && $0.value=="code"}) else {throw LoginFailure.route}
+      print("PASS Google authorization redirect and registered Supabase callback")
     case "request":
       let a=SavedRecording(LikedTrack(song:PreviewSong.info,source:"YouTube Music",uri:"aaaaaaaaaaa",file:nil))!
       var b=a;b.video="bbbbbbbbbbb"

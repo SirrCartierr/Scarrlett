@@ -7,6 +7,7 @@ import SwiftUI
   @State private var accounts=Accounts()
   private var p:Player {accounts.player}
   @State private var updates=Updates.shared
+  @State private var handledSignInRequest=false
   var body: some Scene {
     Window("Scarrlett", id: "player") {
       Deck(p:p,accounts:accounts)
@@ -25,6 +26,10 @@ import SwiftUI
         updates.start(accounts)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        if CommandLine.arguments.contains("--sign-in"),!handledSignInRequest {
+          accounts.selectSettings(.account)
+          openWindow(id:"settings")
+        }
       }
     }.windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 686)
     .commands {
@@ -36,6 +41,11 @@ import SwiftUI
     Window("Profile & Settings", id:"settings") {
       AccountPanel(accounts:accounts).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .frame(minWidth:410,minHeight:410)
+        .task {
+          guard CommandLine.arguments.contains("--sign-in"),!handledSignInRequest else{return}
+          handledSignInRequest=true
+          if accounts.session==nil {accounts.signIn()}
+        }
     }.defaultSize(width:960,height:680).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
     .commands {
       CommandGroup(replacing:.appSettings) {

@@ -119,9 +119,25 @@ struct AccountPanel: View {
         Text(
           "Save likes, personal playlists, albums, artists and lyric styles to a private Scarrlett account. Your local audio and lyric files stay on this Mac."
         ).fixedSize(horizontal: false, vertical: true)
-        if google == true && !offline { Button("Continue with Google") { accounts.signIn() } }
+        if accounts.busy {
+          HStack {
+            ProgressView().controlSize(.small)
+            Text("Completing Google sign-in…")
+          }
+        } else if google == true && !offline {
+          Button {
+            accounts.signIn()
+          } label: {
+            Label("Continue with Google", systemImage: "person.badge.key.fill")
+              .font(.headline).foregroundStyle(.white).padding(.horizontal, 16).padding(
+                .vertical, 10
+              )
+              .background(Color(rgb: accent).opacity(0.42), in: Capsule()).crystal()
+          }.buttonStyle(.plain)
+        }
         if offline {
-          Button("Retry sign-in check") { retry += 1 }.foregroundStyle(.secondary)
+          Text("Couldn’t check Google sign-in. Check your connection and try again.")
+          Button("Retry sign-in check") { retry += 1 }
         } else if google == false {
           Text(
             "Google sign-in isn’t enabled for this build yet. Your library is saved on this Mac."
@@ -139,7 +155,10 @@ struct AccountPanel: View {
         if accounts.session == nil {
           offline = false
           google = nil
-          do { google = try await Cloud.googleEnabled() } catch { offline = true }
+          do {
+            let enabled = try await Cloud.googleEnabled()
+            if !Task.isCancelled { google = enabled }
+          } catch { if !Task.isCancelled { offline = true } }
         }
       }
       .confirmationDialog("Sign out on all devices?", isPresented: $globalConfirm) {
@@ -204,7 +223,7 @@ struct AccountPanel: View {
     openWindow(id: "player")
   }
 
-  @Environment(\.accessibilityReduceTransparency) private var solidProfile
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorSchemeContrast) private var contrast
   private var profileVisible: Bool { accounts.settingsPage == .profile && query.isEmpty }
   private var displayName: String {
@@ -248,7 +267,7 @@ struct AccountPanel: View {
         )
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
-    }.frame(maxWidth: .infinity, alignment: .leading).padding(22).profileGlass()
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(22).settingsGlass()
   }
 
   private var listening: some View {
@@ -258,7 +277,7 @@ struct AccountPanel: View {
         .system(size: 26, weight: .bold, design: .rounded)
       ).monospacedDigit()
       Text("\(p.recent.count) recent tracks").foregroundStyle(.secondary)
-    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).profileGlass()
+    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).settingsGlass()
   }
 
   private var favourites: some View {
@@ -283,7 +302,7 @@ struct AccountPanel: View {
             .padding(.vertical, 3).crystal()
         }
       }
-    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).profileGlass()
+    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).settingsGlass()
   }
 
   @State private var profileColumns = 5
@@ -307,7 +326,7 @@ struct AccountPanel: View {
                 .multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity, minHeight: 90).padding(.vertical, 10).contentShape(
               Rectangle())
-          }.buttonStyle(.plain).profileGlass(interactive: true)
+          }.buttonStyle(.plain).settingsGlass(interactive: true)
         }
       }
       .onGeometryChange(for: Int.self) {
@@ -342,20 +361,35 @@ struct AccountPanel: View {
       Text("\(title) · \(Int(value.wrappedValue)) dB").frame(width: 135, alignment: .leading)
     }.onChange(of: value.wrappedValue) { p.applyEffects() }
   }
+  private func choice<Value: Hashable>(
+    _ title: LocalizedStringKey, _ binding: Binding<Value>, _ values: [Value],
+    label: @escaping (Value) -> String
+  ) -> some View {
+    HStack {
+      Text(title)
+      Spacer()
+      Menu {
+        Picker(title, selection: binding) {
+          ForEach(values, id: \.self) { value in Text(LocalizedStringKey(label(value))).tag(value) }
+        }.pickerStyle(.inline)
+      } label: {
+        HStack {
+          Text(LocalizedStringKey(label(binding.wrappedValue))).lineLimit(1)
+          Image(systemName: "chevron.up.chevron.down").font(.caption)
+        }.foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7).crystal()
+      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(title)
+    }
+  }
   @ViewBuilder private func control(_ item: SettingItem) -> some View {
     @Bindable var player = p
     switch item {
     case .language:
-      Picker("Language", selection: $language) {
-        Text("System").tag("system")
-        Text("English").tag("en")
-        Text("Bahasa Melayu").tag("ms")
+      choice("Language", $language, ["system", "en", "ms"]) {
+        ["system": "System", "en": "English", "ms": "Bahasa Melayu"][$0] ?? $0
       }
     case .startup:
-      Picker("Open on", selection: $startup) {
-        ForEach([Destination.home, .explore, .player, .library], id: \.rawValue) {
-          Text(LocalizedStringKey($0.rawValue)).tag($0.rawValue)
-        }
+      choice("Open on", $startup, [Destination.home, .explore, .player, .library].map(\.rawValue)) {
+        $0
       }
     case .login: LoginPreference()
     case .storage: DownloadLibrary(p: p)
@@ -371,10 +405,9 @@ struct AccountPanel: View {
         of: fade
       ) { p.resetTransitions() }
     case .quality:
-      Picker("Streaming quality", selection: $quality) {
-        Text("Best available").tag("Best available")
-        Text("Data saver").tag("Data saver")
-      }.onChange(of: quality) { p.resetTransitions() }
+      choice("Streaming quality", $quality, ["Best available", "Data saver"]) { $0 }.onChange(
+        of: quality
+      ) { p.resetTransitions() }
     case .normalize: settingSwitch(item, $normalize).onChange(of: normalize) { p.applyEffects() }
     case .eq:
       Text("Local equalizer").font(.headline)
@@ -402,9 +435,7 @@ struct AccountPanel: View {
         ], id: \.self
       ) { Text($0) }
     case .style:
-      Picker("Style", selection: $look) {
-        ForEach(Look.allCases, id: \.self) { Text($0 == .soft ? "Soft" : $0.rawValue) }
-      }
+      choice("Style", $look, Look.allCases) { $0 == .soft ? "Soft" : $0.rawValue }
     case .light: Slider(value: $brightness, in: 0.3...1) { Text("Brightness") }
     case .waves: settingSwitch(item, $motion)
     case .mini: Button("Open Mini Player") { openWindow(id: "mini") }
@@ -453,7 +484,7 @@ struct AccountPanel: View {
       VStack(alignment: .leading, spacing: 5) {
         navigationGroups
       }.padding(14)
-    }.frame(width: 220).background(.white.opacity(0.035))
+    }.frame(width: 220).background(.black.opacity(0.28)).background(.ultraThinMaterial.opacity(0.4))
   }
   @ViewBuilder private var navigationGroups: some View {
     ForEach(["Personal", "App", "Look", "Listening"], id: \.self) { group in
@@ -474,7 +505,8 @@ struct AccountPanel: View {
             Image(systemName: page.icon).foregroundStyle(active ? Color(rgb: accent) : .secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-          .background(.white.opacity(active ? 0.10 : 0), in: .rect(cornerRadius: 10))
+          .contentShape(Capsule())
+          .background { if active { Capsule().fill(Color(rgb: accent).opacity(0.13)).crystal() } }
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -485,7 +517,13 @@ struct AccountPanel: View {
       let compact = geo.size.width < 730
       VStack(spacing: 0) {
         HStack(spacing: 16) {
-          TextField("Search settings", text: $accounts.settingsQuery).textFieldStyle(.roundedBorder)
+          TextField("Search settings", text: $accounts.settingsQuery).textFieldStyle(.plain)
+            .padding(.leading, 27).padding(.trailing, 12).padding(.vertical, 7)
+            .overlay(alignment: .leading) {
+              Image(systemName: "magnifyingglass").padding(.leading, 9).foregroundStyle(.secondary)
+                .allowsHitTesting(false)
+            }
+            .crystal()
             .focused(
               $searching
             ).onSubmit { submit += 1 }
@@ -510,8 +548,8 @@ struct AccountPanel: View {
           }
           Spacer()
           Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(
-            .plain)
-        }.padding(13)
+            .glass)
+        }.padding(13).background(.black.opacity(0.24))
         Divider()
         HStack(spacing: 0) {
           if !compact {
@@ -522,8 +560,12 @@ struct AccountPanel: View {
             ScrollView {
               VStack(alignment: .leading, spacing: 16) {
                 if query.isEmpty {
-                  Text(LocalizedStringKey(accounts.settingsPage.rawValue)).font(.title.bold()).id(
-                    "heading")
+                  HStack(spacing: 10) {
+                    Image(systemName: accounts.settingsPage.icon).foregroundStyle(
+                      Color(rgb: accent)
+                    ).accessibilityHidden(true)
+                    Text(LocalizedStringKey(accounts.settingsPage.rawValue))
+                  }.font(.title.bold()).id("heading")
                   VStack(alignment: .leading, spacing: 16) {
                     ForEach(accounts.settingsPage.items, id: \.self) { item in
                       if item != accounts.settingsPage.items.first { Divider() }
@@ -536,8 +578,7 @@ struct AccountPanel: View {
                       }.frame(maxWidth: .infinity, alignment: .leading).id(item)
                         .focusable().focused($focused, equals: item.rawValue)
                     }
-                  }.padding(profileVisible ? 0 : 20).background(
-                    .white.opacity(profileVisible ? 0 : 0.06), in: .rect(cornerRadius: 18))
+                  }.settingsContent(isProfile: profileVisible)
                 } else if results.isEmpty {
                   ContentUnavailableView(
                     "No matching settings", systemImage: "magnifyingglass",
@@ -552,10 +593,13 @@ struct AccountPanel: View {
                         Text(LocalizedStringKey(item.page.rawValue)).foregroundStyle(.secondary)
                       }
                       .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                      .background(
-                        .white.opacity(index == selection ? 0.12 : 0.04),
-                        in: .rect(cornerRadius: 12))
-                    }.buttonStyle(.plain).id(index)
+                      .padding(5)
+                    }.buttonStyle(.plain).settingsGlass(interactive: true)
+                      .overlay(
+                        RoundedRectangle(cornerRadius: 22).strokeBorder(
+                          Color(rgb: accent).opacity(index == selection ? 0.9 : 0), lineWidth: 1.5
+                        ).allowsHitTesting(false)
+                      ).id(index)
                   }
                 }
               }.frame(maxWidth: 720, alignment: .leading).padding(compact ? 16 : 32).frame(
@@ -572,7 +616,7 @@ struct AccountPanel: View {
       }
     }.toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: accent))
       .background {
-        if profileVisible && !solidProfile {
+        if !reduceTransparency {
           Aura(p: p, look: look).overlay(.black.opacity(contrast == .increased ? 0.64 : 0.16))
             .allowsHitTesting(false).accessibilityHidden(true)
         } else {
@@ -736,11 +780,14 @@ enum SettingItem: String, CaseIterable {
 }
 
 extension View {
-  fileprivate func profileGlass(interactive: Bool = false) -> some View {
-    modifier(ProfileGlass(interactive: interactive))
+  @ViewBuilder fileprivate func settingsContent(isProfile: Bool) -> some View {
+    if isProfile { self } else { self.padding(22).buttonStyle(CollectionButton()).settingsGlass() }
+  }
+  func settingsGlass(interactive: Bool = false) -> some View {
+    modifier(SettingsGlass(interactive: interactive))
   }
 }
-private struct ProfileGlass: ViewModifier {
+private struct SettingsGlass: ViewModifier {
   let interactive: Bool
   @Environment(\.accessibilityReduceTransparency) var solid
   @Environment(\.colorSchemeContrast) var contrast
@@ -834,7 +881,7 @@ struct ProfileEditor: View {
           dismiss()
         }.keyboardShortcut(.defaultAction)
       }
-    }.buttonStyle(CollectionButton()).padding(24).frame(width: 350).profileGlass()
+    }.buttonStyle(CollectionButton()).padding(24).frame(width: 350).settingsGlass()
       .padding(14).background(CrimsonSilk(moving: false)).tint(Color(rgb: accent))
       .preferredColorScheme(.dark)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.image]) { result in
