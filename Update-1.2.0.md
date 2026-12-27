@@ -1,4 +1,22 @@
-# Scarrlett 1.2.0 Preview 6
+# Scarrlett 1.2.0 Preview 7
+
+**Build 24 · Apple silicon · macOS 26 or later**
+
+Press **⌘,** to see Liquid Glass throughout Settings. Scarrlett’s crimson waves and album colours now continue behind every section.
+
+- Search results, the selected sidebar item and the update window use the same glass styling as Profile.
+- Language, startup page, theme and streaming quality menus have clearer labels.
+- Account & Sync shows Google sign-in progress and lets you retry when the provider check fails.
+
+### Installation
+
+Back up your library, download **Scarrlett-1.2.0.zip**, quit Scarrlett and replace the app in Applications. Previews 4–6 can find the release through **Check for Updates**. Installation is manual.
+
+This preview is ad hoc signed and has no Apple notarisation. Gatekeeper may block it. The stable release remains 1.1.8.
+
+[User guide](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Guide.md) · [Privacy](https://github.com/SirrCartierr/Scarrlett/blob/main/Docs/Privacy.md)
+
+## Preview 6
 
 **Build 23 · Apple silicon · macOS 26 or later**
 
