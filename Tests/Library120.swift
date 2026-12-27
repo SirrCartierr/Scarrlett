@@ -217,7 +217,7 @@ import SwiftUI
     precondition(accounts.settingsQuery.isEmpty)
     try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"profile-compact",410,480)
     precondition(defaults.bool(forKey:"syncHistory") && !defaults.bool(forKey:"syncResume"))
-    try shot(ProfileEditor(name:"Rose",photo:avatar,save:{_,_ in preconditionFailure()}),"editor",350,310)
+    try shot(ProfileEditor(name:"Rose",photo:avatar,save:{_,_ in preconditionFailure()}),"editor",378,370)
     accounts.session=nil
     try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"profile-guest",960,680)
     let audio=root.appending(path:"fixture.wav")

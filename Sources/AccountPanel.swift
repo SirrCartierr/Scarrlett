@@ -204,73 +204,122 @@ struct AccountPanel: View {
     openWindow(id: "player")
   }
 
-  private var profile: some View {
-    VStack(alignment: .leading, spacing: 20) {
+  @Environment(\.accessibilityReduceTransparency) private var solidProfile
+  @Environment(\.colorSchemeContrast) private var contrast
+  private var profileVisible: Bool { accounts.settingsPage == .profile && query.isEmpty }
+  private var displayName: String {
+    name.isEmpty ? (accounts.session == nil ? "Guest" : "Listener") : name
+  }
+  private var identity: some View {
+    VStack(alignment: .leading, spacing: 18) {
       HStack(spacing: 18) {
-        ProfileAvatar(data: photo, size: 72)
+        ProfilePortrait(data: photo, name: displayName, accent: accent)
         VStack(alignment: .leading, spacing: 5) {
-          Text(name.isEmpty ? (accounts.session == nil ? "Guest" : "Listener") : name).font(
-            .title.bold()
-          ).lineLimit(2)
+          Text(displayName).font(.system(size: 29, weight: .bold, design: .rounded)).lineLimit(2)
+            .minimumScaleFactor(0.72)
           if let email = accounts.session?.user.email {
-            Text(email).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(email).foregroundStyle(.white.opacity(0.8)).textSelection(.enabled).lineLimit(2)
           }
           Button {
             accounts.settingsPage = .account
           } label: {
-            Label(status, systemImage: "chevron.right.circle")
-          }
-          .buttonStyle(.link)
+            Label(status, systemImage: accounts.session == nil ? "internaldrive" : "icloud")
+              .font(.callout.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+          }.buttonStyle(.plain)
         }
       }
-      HStack {
-        Button("Edit Profile") { editing = true }.disabled(accounts.busy)
+      HStack(spacing: 10) {
+        Button {
+          editing = true
+        } label: {
+          Label("Edit Profile", systemImage: "pencil").padding(.horizontal, 4)
+        }
+        .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 8).background(
+          Color(rgb: accent).opacity(0.48), in: Capsule()
+        ).crystal().disabled(accounts.busy)
         Button(accounts.session == nil ? "Sign-in options" : "Account & Sync") {
           accounts.settingsPage = .account
         }
-      }.buttonStyle(CollectionButton())
+        .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).crystal()
+      }.controlSize(.large)
       if accounts.session == nil {
         Text(
           "Sign in to sync your likes, playlists and lyric styles between Macs. You can keep listening as a guest."
-        ).foregroundStyle(.secondary)
+        )
+        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
-      Divider()
-      Text("Your library").font(.headline)
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 104))], spacing: 12) {
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(22).profileGlass()
+  }
+
+  private var listening: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Label("Listening on this Mac", systemImage: "waveform").font(.headline)
+      Text("\(Int(seconds)/3600) h \(Int(seconds/60)%60) min").font(
+        .system(size: 26, weight: .bold, design: .rounded)
+      ).monospacedDigit()
+      Text("\(p.recent.count) recent tracks").foregroundStyle(.secondary)
+    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).profileGlass()
+  }
+
+  private var favourites: some View {
+    let artists = Dictionary(
+      grouping: p.likes.items.filter { !$0.song.artist.isEmpty && $0.song.artist != "Local audio" },
+      by: { $0.song.artist })
+    let top = artists.keys.sorted { a, b in
+      let x = artists[a]?.count ?? 0
+      let y = artists[b]?.count ?? 0
+      return x == y ? a < b : x > y
+    }
+    return VStack(alignment: .leading, spacing: 10) {
+      Label("Favourite artists", systemImage: "music.mic").font(.headline)
+      Text(top.isEmpty ? "Like songs to see your favourites here." : "Based on liked songs")
+        .foregroundStyle(.secondary)
+      ForEach(Array(top.prefix(5).enumerated()), id: \.element) { rank, artist in
+        HStack {
+          Text("\(rank+1)").foregroundStyle(.secondary).monospacedDigit()
+          Text(artist).fontWeight(.medium).lineLimit(2)
+          Spacer()
+          Text(String(artists[artist]?.count ?? 0)).monospacedDigit().padding(.horizontal, 9)
+            .padding(.vertical, 3).crystal()
+        }
+      }
+    }.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading).padding(18).profileGlass()
+  }
+
+  @State private var profileColumns = 5
+  private var profile: some View {
+    VStack(alignment: .leading, spacing: 20) {
+      identity
+      Text("Your library").font(.title3.bold()).padding(.leading, 4)
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: profileColumns),
+        spacing: 12
+      ) {
         ForEach(LibrarySection.allCases, id: \.self) { section in
           Button {
             p.browser.showLibrary(section)
             returnToPlayer()
           } label: {
-            VStack(spacing: 6) {
-              Image(systemName: section.symbol).foregroundStyle(Color(rgb: accent))
-              Text(String(section.profileCount(p))).font(.title2.bold().monospacedDigit())
-              Text(LocalizedStringKey(section.rawValue)).font(.callout)
-            }.frame(maxWidth: .infinity).padding(.vertical, 14).background(
-              .white.opacity(0.05), in: .rect(cornerRadius: 14))
-          }.buttonStyle(.plain)
+            VStack(spacing: 7) {
+              Image(systemName: section.symbol).font(.title3).foregroundStyle(Color(rgb: accent))
+              Text(String(section.profileCount(p))).font(.title.bold().monospacedDigit())
+              Text(LocalizedStringKey(section.rawValue)).font(.callout.weight(.medium)).lineLimit(2)
+                .multilineTextAlignment(.center)
+            }.frame(maxWidth: .infinity, minHeight: 90).padding(.vertical, 10).contentShape(
+              Rectangle())
+          }.buttonStyle(.plain).profileGlass(interactive: true)
         }
       }
-      Divider()
-      Text("Listening on this Mac").font(.headline)
-      Text("\(Int(seconds)/3600) h \(Int(seconds/60)%60) min · \(p.recent.count) recent tracks")
-      Text("Favourite artists from liked songs").font(.headline)
-      let artists = Dictionary(
-        grouping: p.likes.items.filter {
-          !$0.song.artist.isEmpty && $0.song.artist != "Local audio"
-        }, by: { $0.song.artist })
-      let top = artists.keys.sorted { a, b in
-        let x = artists[a]?.count ?? 0
-        let y = artists[b]?.count ?? 0
-        return x == y ? a < b : x > y
+      .onGeometryChange(for: Int.self) {
+        $0.size.width >= 555 ? 5 : 3
+      } action: {
+        profileColumns = $0
       }
-      if top.isEmpty { Text("Like songs to see your favourites here.").foregroundStyle(.secondary) }
-      ForEach(Array(top.prefix(5)), id: \.self) { artist in
-        HStack {
-          Text(artist)
-          Spacer()
-          Text(String(artists[artist]?.count ?? 0)).monospacedDigit()
-        }
+      LazyVGrid(
+        columns: [GridItem(.adaptive(minimum: 264), spacing: 14)], alignment: .leading, spacing: 14
+      ) {
+        listening
+        favourites
       }
     }.sheet(isPresented: $editing) {
       ProfileEditor(name: name, photo: photo, synced: accounts.session != nil) {
@@ -487,7 +536,8 @@ struct AccountPanel: View {
                       }.frame(maxWidth: .infinity, alignment: .leading).id(item)
                         .focusable().focused($focused, equals: item.rawValue)
                     }
-                  }.padding(20).background(.white.opacity(0.06), in: .rect(cornerRadius: 18))
+                  }.padding(profileVisible ? 0 : 20).background(
+                    .white.opacity(profileVisible ? 0 : 0.06), in: .rect(cornerRadius: 18))
                 } else if results.isEmpty {
                   ContentUnavailableView(
                     "No matching settings", systemImage: "magnifyingglass",
@@ -521,7 +571,14 @@ struct AccountPanel: View {
         }
       }
     }.toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: accent))
-      .background(Color(rgb: 0x191619)).preferredColorScheme(.dark)
+      .background {
+        if profileVisible && !solidProfile {
+          Aura(p: p, look: look).overlay(.black.opacity(contrast == .increased ? 0.64 : 0.16))
+            .allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+          Color(rgb: 0x191619)
+        }
+      }.preferredColorScheme(.dark)
       .onDisappear { query = "" }
       .onKeyPress("/") {
         if searching { return .ignored }
@@ -678,6 +735,62 @@ enum SettingItem: String, CaseIterable {
   }
 }
 
+extension View {
+  fileprivate func profileGlass(interactive: Bool = false) -> some View {
+    modifier(ProfileGlass(interactive: interactive))
+  }
+}
+private struct ProfileGlass: ViewModifier {
+  let interactive: Bool
+  @Environment(\.accessibilityReduceTransparency) var solid
+  @Environment(\.colorSchemeContrast) var contrast
+  func body(content: Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    if solid || contrast == .increased {
+      content.foregroundStyle(.white).background(Color(rgb: 0x261e23), in: shape).overlay(
+        shape.strokeBorder(.white.opacity(0.4)).allowsHitTesting(false))
+    } else {
+      content.foregroundStyle(.white)
+        .background(
+          LinearGradient(
+            colors: [.white.opacity(0.105), .white.opacity(0.025)], startPoint: .topLeading,
+            endPoint: .bottomTrailing), in: shape
+        )
+        .background(.black.opacity(0.21), in: shape)
+        .glassEffect(.clear.interactive(interactive), in: shape)
+        .overlay(
+          shape.strokeBorder(
+            LinearGradient(
+              colors: [.white.opacity(0.35), .white.opacity(0.055), .white.opacity(0.19)],
+              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1
+          ).allowsHitTesting(false))
+    }
+  }
+}
+private struct ProfilePortrait: View {
+  let data: Data, name: String, accent: Int
+  var body: some View {
+    Group {
+      if !data.isEmpty {
+        ProfileAvatar(data: data, size: 78)
+      } else {
+        let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
+        Text(String(letters).uppercased()).font(
+          .system(size: 32, weight: .semibold, design: .rounded)
+        )
+        .frame(width: 78, height: 78)
+        .background(
+          LinearGradient(
+            colors: [Color(rgb: accent), Color(rgb: 0x440b1f)], startPoint: .topLeading,
+            endPoint: .bottomTrailing), in: Circle())
+      }
+    }.padding(4).glassEffect(.regular, in: Circle()).overlay(
+      Circle().strokeBorder(.white.opacity(0.4))
+    )
+    .accessibilityHidden(true)
+  }
+}
+
 struct ProfileAvatar: View {
   let data: Data
   let size: CGFloat
@@ -696,6 +809,7 @@ struct ProfileAvatar: View {
 struct ProfileEditor: View {
   @State var name: String
   @State var photo: Data
+  @AppStorage("profileAccent") private var accent = 0xff4278
   var synced = false
   let save: (String, Data) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -704,7 +818,7 @@ struct ProfileEditor: View {
   var body: some View {
     VStack(spacing: 16) {
       Text("Edit Profile").font(.title2.bold())
-      ProfileAvatar(data: photo, size: 100)
+      ProfilePortrait(data: photo, name: name, accent: accent)
       HStack {
         Button(photo.isEmpty ? "Choose Photo…" : "Replace Photo…") { picking = true }
         if !photo.isEmpty { Button("Remove") { photo = Data() } }
@@ -720,7 +834,9 @@ struct ProfileEditor: View {
           dismiss()
         }.keyboardShortcut(.defaultAction)
       }
-    }.padding(28).frame(width: 350)
+    }.buttonStyle(CollectionButton()).padding(24).frame(width: 350).profileGlass()
+      .padding(14).background(CrimsonSilk(moving: false)).tint(Color(rgb: accent))
+      .preferredColorScheme(.dark)
       .fileImporter(isPresented: $picking, allowedContentTypes: [.image]) { result in
         guard case .success(let url) = result else { return }
         let access = url.startAccessingSecurityScopedResource()
