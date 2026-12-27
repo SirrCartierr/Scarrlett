@@ -2,6 +2,12 @@
 
 Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the earlier release.
 
+## 1.3.1 · build 26
+
+Run `bash Tests/ui.sh Sources Lyrics131 Lyrics131 -Onone -D OFFLINE` for both local cache versions, 18 variant switches, timing trims, priority, a simulated remote style update and persistence. The Regression, Library120, integrated Scenes and Tests/run.sh harnesses passed alongside the new fixtures. The 750 and 1060 pt Lyrics renders show the playback bar. The matched five-width player renders and mini layout were captured. All four lyric boundary checks reported zero differences in 4,884 samples each.
+
+Local tests use synthetic text and injected responses. They do not verify live catalog coverage, a real second Mac, downloaded translation models, physical high-refresh displays, VoiceOver or an in-place upgrade. The release ZIP was extracted and verified with strict ad hoc signature checks.
+
 ## 1.3.0 · build 25
 
 Run the existing Library120 harness with -D OFFLINE, then run bash Tests/ui.sh Sources Scenes Scenes130 -D OFFLINE -D PREVIEW5 -D INTEGRATED. The second command renders the player and embedded settings against a synthetic track. It checks playback progress, skipping and returning to the player. The test mutes the preview through the player only.

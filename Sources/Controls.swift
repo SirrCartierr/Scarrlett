@@ -113,7 +113,7 @@ struct Options: View {
       Divider()
       Text("Lyrics").font(.headline)
       LyricsStyleButton(open:editLyrics)
-      Toggle("YouTube Music and LRCLIB", isOn: $p.online)
+      Toggle("Online lyric lookup", isOn: $p.online)
       Toggle("Also search Unison", isOn: $p.unison).disabled(!p.online)
       Toggle("Better Lyrics",isOn:$p.betterLyrics).disabled(!p.online)
       Toggle("Local ytm-rs lyrics",isOn:$p.localLyrics)

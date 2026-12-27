@@ -28,7 +28,7 @@ struct PaintedVerse:View {
   @Environment(\.colorSchemeContrast) private var contrast
   private var timed:Bool { active && s.highlight == "Timed" && !verse.original.fragments.isEmpty }
   private func paint(_ shape:LyricShape,_ tone:LyricStyle.Tone,_ alpha:Double,_ t:Double,primary:Bool)->some View {
-    let sweep=primary && timed
+    let sweep=primary && active && s.highlight=="Timed" && !shape.fragments.isEmpty
     let ink=sweep ? colours[1]:tone
     let finish=verse.line.finish ?? shape.cues.last?.stop ?? end
     let decay=min(1,max(0,(finish-t)/0.52))
@@ -64,14 +64,20 @@ struct PaintedVerse:View {
     let secondaryOpacity=active ? 1.0:0.65
     VStack(spacing:3) {
       if active && (timed || (effects && s.glow>0)) {
-        TimelineView(.animation(minimumInterval:effects ? nil:1/30,paused:!p.playing)) { _ in
+        TimelineView(.animation(minimumInterval:effects ? p.lyricInterval:1/30,paused:!p.playing)) { _ in
           paint(verse.original,primary,1,p.displayTime,primary:true)
         }
       } else {
         paint(verse.original,primary,1,0,primary:true)
       }
       if let roman=verse.roman,reading=="Both" || reading=="Pronunciation" {
-        paint(roman,colours[4],s.romanAlpha*secondaryOpacity,0,primary:false)
+        if active && s.highlight=="Timed" && !roman.fragments.isEmpty {
+          TimelineView(.animation(minimumInterval:effects ? p.lyricInterval:1/30,paused:!p.playing)){ _ in
+            paint(roman,colours[4],s.romanAlpha,p.displayTime,primary:true)
+          }
+        } else {
+          paint(roman,colours[4],s.romanAlpha*secondaryOpacity,0,primary:false)
+        }
       }
       if let translation=verse.translation,(reading=="Both" && !verse.sameCompanions) || reading=="Translation" {
         paint(translation,colours[4],s.translationAlpha*secondaryOpacity,0,primary:false)
@@ -95,7 +101,7 @@ private struct LyricTarget:Equatable {
   @ObservationIgnored var offset:CGFloat=0
   @ObservationIgnored private var pending:Task<Void,Never>?
   func cancel() { pending?.cancel();pending=nil }
-  func move(to y:CGFloat,style:LyricStyle,duration:Double) {
+  func move(to y:CGFloat,style:LyricStyle,duration:Double,high:Bool=false) {
     cancel()
     let from=offset
     // Coalesce simultaneous follow, layout and cue changes. Writing the
@@ -115,7 +121,7 @@ private struct LyricTarget:Equatable {
         default: spring.value(fromValue:0.0,toValue:1.0,initialVelocity:0.0,time:t)
         }
         self?.position.scrollTo(y:from+(y-from)*amount)
-        try? await Task.sleep(for:.milliseconds(12))
+        try? await Task.sleep(for:.milliseconds(high ? 7:16))
       }
     }
   }
@@ -130,7 +136,7 @@ private struct FollowPosition:ViewModifier {
 private struct CueSampler:View {
   let p:Player
   var body:some View {
-    TimelineView(.animation(paused:!p.playing)) { _ in
+    TimelineView(.animation(minimumInterval:p.lyricInterval,paused:!p.playing)) { _ in
       let t=p.displayTime
       Color.clear.onChange(of:p.lineIndex(at:t)) { p.locate(at:t) }
     }.frame(width:1,height:1).allowsHitTesting(false).accessibilityHidden(true)
@@ -152,7 +158,7 @@ private struct LyricMarker:View {
 
   var body:some View {
     if shape.height>height && !shape.fragments.isEmpty {
-      TimelineView(.animation(paused:!p.playing)) { _ in
+      TimelineView(.animation(minimumInterval:p.lyricInterval,paused:!p.playing)) { _ in
         marker(row:shape.row(at:p.displayTime))
       }
     } else {
@@ -279,9 +285,9 @@ struct Karaoke:View {
           force || (!browsing && style.follow != "Manual") else { return }
     let i=target.line
     let gap=i+1 < verses.count ? verses[i+1].line.time-verses[i].line.time:2
-    let travel=style.travelTime(gap)
+    let travel=min(style.travelTime(gap),(owner ?? p).styles.options.quick ? 0.12:2)
     let duration=wrappedRow ? min(0.18,travel) : travel
-    follower.move(to:target.y,style:style,duration:animated && effects ? duration:0)
+    follower.move(to:target.y,style:style,duration:animated && effects ? duration:0,high:p.lyricInterval==nil)
   }
 
   var empty:some View {
@@ -320,7 +326,7 @@ struct Karaoke:View {
     let generation=p.selectionID
     let ready=layout
     GeometryReader { geo in
-      let key=LyricTypes(id,width:geo.size.width,style:s,preview:preview)
+      let key=LyricTypes(id,width:geo.size.width,style:s,preview:preview,options:(owner ?? p).styles.options,companionID:p.companionID)
       let request=Request(track:generation,types:key)
       let colours=s.colours(accent:(owner ?? p).accent,theme:look.lyricTint,contrast:contrast == .increased)
       let current=p.active ?? -1
@@ -424,7 +430,7 @@ struct Karaoke:View {
           guard !sheet.empty else {return}
           if !changed {await Task.yield()}
           guard !Task.isCancelled else {return}
-          let rows=await (preview ? VerseLayout.sample:VerseLayout.shared).layout(key,sheet:sheet,style:s)
+          let rows=await (preview ? VerseLayout.sample:VerseLayout.shared).layout(key,sheet:sheet,style:s,prepared:p.companionRows)
           guard !Task.isCancelled,p.sheetID==id,p.selectionID==generation else {return}
           withAnimation(changed && effects ? .easeOut(duration:0.2):nil) {
             layout=Layout(request:request,rows:rows)

@@ -47,7 +47,7 @@ struct LyricShape: @unchecked Sendable {
     self.cues=cues
     self.width=width
     rtl=Self.isRTL(text)
-    let font=Self.font(style.face,size,secondary ? "Medium":style.weight)
+    let font=Self.font(secondary ? "System":style.face,size,secondary ? "Medium":style.weight)
     let paragraph=NSMutableParagraphStyle()
     paragraph.baseWritingDirection=rtl ? .rightToLeft:.leftToRight
     let attr=NSAttributedString(string:text,attributes:[.font:font,.paragraphStyle:paragraph,
@@ -188,12 +188,21 @@ struct LyricTypes:Equatable,Sendable {
   let size:Double
   let face:String, weight:String, alignment:String
   let spacing:Double, romanSize:Double,translationSize:Double
-  init(_ id:UUID,width:Double,style s:LyricStyle,preview:Bool=false) {
+  let companionID:UUID?
+  let only:Bool
+  let reading:String
+  let overrides:[String:String]
+  init(_ id:UUID,width:Double,style s:LyricStyle,preview:Bool=false,options:LyricPreferences = .init(),companionID:UUID?=nil) {
+    self.companionID=companionID
+    only=options.romanOnly
+    reading=only ? s.reading:""
+    overrides=only ? s.languages:[:]
+    let factor=Double(max(50,min(175,options.secondary)))/100
     self.id=id
     self.width=max(80,floor(width*s.width)-8)
     size=(preview ? min(17,width*0.041):min(42,max(24,width*0.072)))*s.size
     face=s.face;weight=s.weight;alignment=s.alignment
-    spacing=s.spacing;romanSize=s.romanSize;translationSize=s.translationSize
+    spacing=s.spacing;romanSize=s.romanSize*factor;translationSize=s.translationSize*factor
   }
 }
 struct TypesetVerse:Sendable {
@@ -206,7 +215,7 @@ struct TypesetVerse:Sendable {
     self.line=line
     sameCompanions = !line.translation.isEmpty && !line.pronunciation.isEmpty && LyricLanguage.comparable(line.translation)==LyricLanguage.comparable(line.pronunciation)
     original=LyricShape(line.words.isEmpty ? "•••":line.words,cues:line.cues,width:k.width,size:k.size,style:s)
-    roman=line.pronunciation.isEmpty ? nil:LyricShape(line.pronunciation,width:k.width,size:k.size*k.romanSize,style:s,secondary:true,alignRTL:original.rtl)
+    roman=line.pronunciation.isEmpty ? nil:LyricShape(line.pronunciation,cues:line.romanCues.map { cues in var r=line;r.words=line.pronunciation;r.syllables=cues;return r.cues } ?? [],width:k.width,size:k.size*k.romanSize,style:s,secondary:true,alignRTL:original.rtl)
     translation=line.translation.isEmpty ? nil:LyricShape(line.translation,width:k.width,size:k.size*k.translationSize,style:s,secondary:true,alignRTL:original.rtl)
   }
 }
@@ -218,7 +227,7 @@ actor VerseLayout {
   private var last:(LyricTypes,[TypesetVerse])?
   func lines(for id:UUID,sheet:LyricSheet)->[Line] {
     if let existing=prepared[id] { return existing }
-    var lines=sheet.lines
+    var lines=sheet.lines.isEmpty ? sheet.plainRows ?? []:sheet.lines
     if lines.isEmpty { lines=sheet.plain.components(separatedBy:.newlines).filter{!$0.isEmpty}.map { Line(time:0,words:$0) } }
     let rows=LyricLanguage.prepare(lines)
     if Task.isCancelled { return [] }
@@ -226,13 +235,13 @@ actor VerseLayout {
     if !rows.isEmpty {prepared[id]=rows}
     return rows
   }
-  func layout(_ key:LyricTypes,sheet:LyricSheet,style:LyricStyle) -> [TypesetVerse] {
+  func layout(_ key:LyricTypes,sheet:LyricSheet,style:LyricStyle,prepared:[Line]=[]) -> [TypesetVerse] {
     guard !Task.isCancelled else {return []}
     if let last,last.0 == key,!last.1.isEmpty { return last.1 }
     var verses=[TypesetVerse]()
-    for line in lines(for:key.id,sheet:sheet) {
+    for line in (prepared.isEmpty ? lines(for:key.id,sheet:sheet):prepared) {
       if Task.isCancelled { return [] }
-      verses.append(TypesetVerse(line,key,style))
+      verses.append(TypesetVerse(line.displayed(only:key.only,style:style),key,style))
     }
     // lines(for:) returns an empty list if cancelled while detecting
     // languages. The loop then has no iterations to check cancellation.

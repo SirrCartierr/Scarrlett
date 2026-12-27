@@ -2,13 +2,19 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.3.0](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.3.0/Scarrlett-1.3.0.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.3.0.md)
+**[Download Scarrlett 1.3.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.3.1/Scarrlett-1.3.1.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.3.1.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.3.0 · build 25
+## What’s new in 1.3.1 · build 26
+
+Open **Settings → Lyrics** to adjust typography, romanization, translation, timing and source priority while playback continues. All 18 source variants are listed. Four services support direct lookup. The remaining providers use matching local ytm-rs files. [How lyric sources work](Docs/Guide.md#finding-lyrics).
+
+![Integrated Lyrics settings](Docs/Lyrics-1.3.1.png)
+
+## Highlights from 1.3.0
 
 <img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s red S on black">
 
@@ -31,7 +37,7 @@ A native music player for **Apple silicon Macs running macOS 26 or later**. Sear
 1. Download the ZIP, unzip it and drag **Scarrlett.app** into Applications. This build is locally signed and has no Apple notarisation. macOS may block it on first launch. You can also [build it from source](#build-from-source).
 2. Choose a song on **Home**, browse **Explore** or press **⌘K** to search. Streaming requires internet access. No separate player, account or pasted URL is required for public tracks.
 3. Click the cover, title or credits in the bottom bar to open **Now Playing**. Switch between **Artwork** and **Lyrics**. Press **Esc** to go back.
-4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **YouTube Music and LRCLIB**. You can switch Unison, Better Lyrics and local ytm-rs matching on or off separately.
+4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **Online lyric lookup**. You can switch Unison, Better Lyrics and local ytm-rs matching on or off separately.
 
 ### Follow the music
 

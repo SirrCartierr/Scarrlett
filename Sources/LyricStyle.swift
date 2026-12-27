@@ -1,5 +1,6 @@
 import SwiftUI
 import NaturalLanguage
+import Translation
 
 struct LyricStyle: Codable, Equatable, Sendable {
   enum Preset:String,CaseIterable,Codable {
@@ -132,6 +133,7 @@ struct LyricStyle: Codable, Equatable, Sendable {
 
 @Observable @MainActor final class StyleBook {
   struct Collection:Codable, Equatable {
+    var options:LyricPreferences?
     var style=LyricStyle()
     var selected=""
     var saved=[String:LyricStyle]()
@@ -139,7 +141,12 @@ struct LyricStyle: Codable, Equatable, Sendable {
   }
   private let storage:UserDefaults
   private static let key="lyrics.styles.v1"
-  var value:Collection
+  @ObservationIgnored var onChange:((Collection,Collection)->Void)?
+  var value:Collection {didSet {onChange?(oldValue,value)}}
+  var options:LyricPreferences {
+    get {value.options ?? LyricPreferences()}
+    set {value.options=newValue}
+  }
   var style:LyricStyle {
     get { value.style }
     set { value.style=newValue }
@@ -163,6 +170,9 @@ struct LyricStyle: Codable, Equatable, Sendable {
         return style
       }
       var recovered=Collection()
+      if let options=root["options"],let bytes=try? JSONSerialization.data(withJSONObject:options) {
+        recovered.options=try? JSONDecoder().decode(LyricPreferences.self,from:bytes)
+      }
       if let saved=root["saved"] as? [String:Any] {
         for (key,obj) in saved where !key.isEmpty { recovered.saved[key]=decode(obj) }
       }
@@ -240,7 +250,7 @@ struct LyricStyle: Codable, Equatable, Sendable {
 
 // Compute companion text independently of layout and the playback clock.
 enum LyricLanguage {
-  static let codes=["ar","zh","en","fr","de","hi","id","ja","ko","ms","pt","es","th","tr","vi"]
+  static let codes=["ar","zh","en","fr","de","hi","id","ja","ko","ms","pt","es","th","tr","vi","ru","uk","it","nl","pl","sv","he","bn","ta","fil","ca","cs","el","ro","da","fi","no","fa","ur"]
   static func normalize(_ tag:String)->String {
     let code=tag.trimmingCharacters(in:.whitespacesAndNewlines).lowercased().prefix { $0 != "-" && $0 != "_" }
     guard (2...3).contains(code.count),code.allSatisfy({ $0.isASCII && $0.isLetter }) else { return "" }
@@ -306,5 +316,88 @@ enum LyricLanguage {
       }
       return copy
     }
+  }
+}
+
+struct LyricPreferences:Codable,Equatable,Sendable {
+  var quick=false,refresh=false,romanOnly=false
+  var target="en",fallback=""
+  var secondary=100
+  var shift=0,words=0,lines=0
+  var sources=LyricOrder()
+  var translateMissing=false
+  func destination(for language:String)->String {
+    let code=LyricLanguage.normalize(language)
+    return code==target ? (fallback==code ? "":fallback):target
+  }
+  func delay(wordTimed:Bool)->Double {
+    Double(max(-150,min(150,shift))+max(-50,min(50,wordTimed ? words:lines)))/10
+  }
+}
+
+extension LyricStyle {
+  func roman(_ lang:String="")->Bool {["Both","Pronunciation"].contains(reading(for:lang))}
+  func translated(_ lang:String="")->Bool {["Both","Translation"].contains(reading(for:lang))}
+  mutating func show(roman:Bool,translation:Bool,language:String=""){
+    let mode=roman ? (translation ? "Both":"Pronunciation"):(translation ? "Translation":"Original")
+    if language.isEmpty {reading=mode}
+    else {languages[language]=mode==reading ? nil:mode}
+  }
+}
+
+extension Line {
+  func displayed(only:Bool,style:LyricStyle)->Line {
+    guard only,style.roman(language),!pronunciation.isEmpty else{return self}
+    var row=self
+    row.words=pronunciation
+    row.syllables=romanCues ?? []
+    row.pronunciation=""
+    if LyricLanguage.comparable(row.translation)==LyricLanguage.comparable(row.words){row.translation=""}
+    return row
+  }
+}
+
+// Only use installed language pairs. No lyric text is sent to a web service.
+enum CompanionTranslation {
+  static func resolve(_ input:[Line],options:LyricPreferences,style:LyricStyle) async -> ([Line],Bool) {
+    var rows=input,missing=false
+    var groups=[String:[Int]]()
+    for i in rows.indices {
+      let line=rows[i],lang=line.language
+      let target=options.destination(for:lang)
+      guard style.translated(lang),!target.isEmpty else {rows[i].translation="";continue}
+      if let supplied=line.translations, !supplied.isEmpty {
+        rows[i].translation=supplied[target] ?? ""
+      } else if !line.translation.isEmpty,
+                (NLLanguageRecognizer.dominantLanguage(for:line.translation)?.rawValue.split(separator:"-").first.map(String.init) ?? "en") != target {
+        rows[i].translation=""
+      }
+      if options.translateMissing,rows[i].translation.isEmpty,!line.words.isEmpty,lang != "und" {
+        groups[lang,default:[]].append(i)
+      }
+    }
+    for (lang,indices) in groups {
+      guard !Task.isCancelled else {break}
+      let source=Locale.Language(identifier:lang)
+      let target=Locale.Language(identifier:options.destination(for:lang))
+      guard await LanguageAvailability().status(from:source,to:target) == .installed else {missing=true;continue}
+      let session=TranslationSession(installedSource:source,target:target)
+      do {
+        for start in stride(from:0,to:indices.count,by:32) {
+          try Task.checkCancellation()
+          let batch=indices[start..<min(start+32,indices.count)].map {
+            TranslationSession.Request(sourceText:rows[$0].words,clientIdentifier:String($0))
+          }
+          let replies=try await session.translations(from:batch)
+          for reply in replies {
+            if let key=reply.clientIdentifier,let i=Int(key),rows.indices.contains(i),
+               LyricLanguage.comparable(reply.targetText) != LyricLanguage.comparable(rows[i].words) {
+              rows[i].translation=reply.targetText
+            }
+          }
+        }
+      } catch {missing=true}
+    }
+    return (rows,missing)
   }
 }

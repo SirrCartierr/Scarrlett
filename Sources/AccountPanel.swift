@@ -468,6 +468,7 @@ struct AccountPanel: View {
         in: 0...100
       ) { Text("Volume · \(p.volume)%") }.disabled(p.info == nil)
     case .lyrics: settingSwitch(item, $visible)
+    case .typography,.companions,.trims,.providers: LyricSettings(p:p,item:item)
     case .editor:
       Button("Edit lyric style…") {
         accounts.editFromSettings = true
@@ -479,7 +480,7 @@ struct AccountPanel: View {
     case .timing:
       if p.info != nil {
         Stepper(
-          "Timing  \(p.offset,specifier:"%+.1f") s", onIncrement: { p.adjust(p.offset + 0.1) },
+          "This song · advance  \(p.offset,specifier:"%+.1f") s", onIncrement: { p.adjust(p.offset + 0.1) },
           onDecrement: { p.adjust(p.offset - 0.1) })
         Button("Reset timing") { p.adjust(0) }
       } else {
@@ -740,7 +741,7 @@ enum SettingsPage: String, CaseIterable {
     case .mini: [.mini, .size, .allSpaces, .nextLyric, .floating]
     case .playback: [.time, .auto, .gapless, .fade]
     case .sound: [.sound, .quality, .normalize, .eqDisabled, .eq]
-    case .lyrics: [.lyrics, .editor, .online, .unison, .better, .local, .timing]
+    case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .local, .providers]
     }
   }
 }
@@ -778,8 +779,12 @@ enum SettingItem: String, CaseIterable {
   case time = "Show remaining time"
   case sound = "Volume"
   case lyrics = "Show lyrics"
+  case typography = "Typography and line changes"
+  case companions = "Translation and romanization"
+  case trims = "Lyrics timing"
+  case providers = "Lyrics sources"
   case editor = "Lyric style"
-  case online = "YouTube Music and LRCLIB"
+  case online = "Online lyric lookup"
   case unison = "Also search Unison"
   case better = "Better Lyrics"
   case local = "Local ytm-rs lyrics"
@@ -796,7 +801,7 @@ enum SettingItem: String, CaseIterable {
       "Uses sampled local track levels and peak headroom. Streaming volume is unchanged."
     case .language: "Applies to navigation and common controls. Some text remains in English."
     case .online:
-      "Online services receive song details for this track and upcoming songs. Unison also receives the video ID."
+      "YouTube Music, LRCLIB and enabled online services receive song details for this track and upcoming songs. Unison also receives the video ID."
     case .time: "Switch between remaining and elapsed time in the play bar."
     case .mini: "Keep a floating player above your other windows."
     case .local: "Read matching lyrics on this Mac without uploading files."
@@ -812,6 +817,10 @@ enum SettingItem: String, CaseIterable {
     case .data: "history queue position resume backup export privacy sandaran privasi"
     case .style: "look theme tema gaya"
     case .startup: "startup mula permulaan"
+    case .typography: "font size weight refresh rate quick text"
+    case .companions: "language pronunciation fallback romanized translation size"
+    case .trims: "offset trim word line sync"
+    case .providers: "priority order provider "+LyricSource.allCases.map(\.title).joined(separator:" ")
     case .editor: "karaoke lirik"
     case .eq: "equaliser penyama bunyi preset"
     case .timing: "offset delay"
@@ -1197,5 +1206,187 @@ private struct Maintenance: View {
       }
     }
     if !note.isEmpty { Text(note) }
+  }
+}
+
+struct LyricSettings:View {
+  let p:Player
+  let item:SettingItem
+  private var book:StyleBook {p.styles}
+  private var style:LyricStyle {book.style}
+  private var prefs:LyricPreferences {book.options}
+  private var order:LyricOrder {prefs.sources}
+  private func binding<T>(_ path:WritableKeyPath<LyricPreferences,T>)->Binding<T>{
+    Binding(get:{book.options[keyPath:path]},set:{book.options[keyPath:path]=$0;book.commit()})
+  }
+  private func textBinding(_ path:WritableKeyPath<LyricStyle,String>)->Binding<String>{
+    Binding(get:{style[keyPath:path]},set:{book.style[keyPath:path]=$0;book.commit()})
+  }
+  private func toggle(_ name:LocalizedStringKey,_ value:Binding<Bool>)->some View {
+    HStack {Text(name);Spacer();Toggle(name,isOn:value).labelsHidden()}
+  }
+  private func step(_ name:LocalizedStringKey,_ value:Binding<Int>,_ range:ClosedRange<Int>,_ amount:Int=1,seconds:Bool=false)->some View {
+    HStack {
+      Text(name)
+      Spacer()
+      Button {value.wrappedValue=max(range.lowerBound,value.wrappedValue-amount)} label:{Image(systemName:"minus").frame(width:34,height:26).crystal()}
+        .disabled(value.wrappedValue<=range.lowerBound).accessibilityLabel("Decrease").accessibilityHint(Text(name))
+      Text(seconds ? String(format:"%+.1f s",Double(value.wrappedValue)/10):"\(value.wrappedValue)%")
+        .monospacedDigit().frame(minWidth:60)
+      Button {value.wrappedValue=min(range.upperBound,value.wrappedValue+amount)} label:{Image(systemName:"plus").frame(width:34,height:26).crystal()}
+        .disabled(value.wrappedValue>=range.upperBound).accessibilityLabel("Increase").accessibilityHint(Text(name))
+    }.buttonStyle(.plain)
+  }
+  private var codes:[String] {
+    Set(LyricLanguage.codes).union(style.languages.keys).union(p.companionRows.map(\.language))
+      .subtracting(["","und"]).sorted{language($0)<language($1)}
+  }
+  private func language(_ code:String)->String {
+    code.isEmpty ? "None":Locale.current.localizedString(forLanguageCode:code) ?? code.uppercased()
+  }
+  private func exclusions(_ roman:Bool)->some View {
+    let excluded=codes.filter{roman ? !style.roman($0):!style.translated($0)}
+    return HStack {
+      Text(roman ? "Don’t romanize" : "Don’t translate")
+      Spacer()
+      Menu {
+        ForEach(codes,id:\.self) { code in
+          Toggle(language(code),isOn:Binding(get:{excluded.contains(code)},set:{skip in
+            var next=style
+            next.show(roman:roman ? !skip:style.roman(code),translation:roman ? style.translated(code):!skip,language:code)
+            book.style=next
+            book.commit()
+          }))
+        }
+      } label:{
+        HStack {
+          Text(excluded.isEmpty ? "None":excluded.map(language).joined(separator:", ")).lineLimit(1)
+          Image(systemName:"chevron.up.chevron.down").font(.caption)
+        }.padding(.horizontal,14).padding(.vertical,7).crystal()
+      }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(maxWidth:205,alignment:.trailing)
+    }.disabled(roman ? !style.roman():!style.translated())
+  }
+  private func menuRow(_ title:LocalizedStringKey,_ selection:Binding<String>,_ choices:[String],label:@escaping(String)->String = {$0})->some View {
+    HStack {
+      Text(title)
+      Spacer()
+      Menu {
+        Picker(title,selection:selection) {
+          ForEach(choices,id:\.self){code in Text(label(code)).tag(code)}
+        }.pickerStyle(.inline)
+      } label:{
+        HStack {
+          Text(label(selection.wrappedValue)).lineLimit(1)
+          Image(systemName:"chevron.up.chevron.down").font(.caption)
+        }.padding(.horizontal,14).padding(.vertical,7).crystal()
+      }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(title)
+    }
+  }
+  private func languageMenu(_ name:LocalizedStringKey,_ key:WritableKeyPath<LyricPreferences,String>,fallback:Bool=false)->some View {
+    menuRow(name,binding(key),(fallback ? [""]:[])+codes,label:language)
+  }
+  private static let fonts=["System","Rounded","Serif","Mono"]+NSFontManager.shared.availableFontFamilies.sorted().filter{!["System","Rounded","Serif","Mono"].contains($0)}
+  private var appearance:some View {
+    VStack(alignment:.leading,spacing:14){
+      HStack {
+        Text("Lyrics style");Spacer()
+        Menu(book.value.selected.isEmpty ? style.preset.rawValue:book.value.selected){
+          ForEach(LyricStyle.Preset.allCases,id:\.self){ preset in
+            Button(preset.rawValue){book.apply(preset);book.commit()}
+          }
+          Divider()
+          ForEach(book.value.saved.keys.sorted(),id:\.self){name in
+            Button(name){book.select(name);book.commit()}
+          }
+        }.frame(maxWidth:205)
+      }
+      step("Text size",Binding(get:{Int((style.size*100).rounded())},set:{book.style.size=Double($0)/100;book.commit()}),65...175,5)
+      menuRow("Line weight",textBinding(\.weight),["Regular","Medium","Semibold","Bold","Heavy"])
+      menuRow("Lyrics font",textBinding(\.face),Self.fonts)
+      toggle("Quick line changes",binding(\.quick))
+      toggle("Use display refresh rate",binding(\.refresh))
+      Text("Higher rates use more power. Low Power Mode limits animation.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      Button("Reset typography"){
+        let base=LyricStyle.make(style.preset)
+        book.style.size=base.size;book.style.face=base.face;book.style.weight=base.weight
+        book.options.quick=false;book.options.refresh=false;book.commit()
+      }
+    }
+  }
+  private var languages:some View {
+    VStack(alignment:.leading,spacing:14){
+      Text("Translation and romanization").font(.headline)
+      toggle("Romanization",Binding(get:{style.roman()},set:{enabled in
+        var next=style;next.show(roman:enabled,translation:style.translated());book.style=next;book.commit()
+      }))
+      toggle("Romanized lyrics only",binding(\.romanOnly)).disabled(!style.roman())
+      exclusions(true)
+      Divider()
+      toggle("Translation",Binding(get:{style.translated()},set:{enabled in
+        var next=style;next.show(roman:style.roman(),translation:enabled);book.style=next;book.commit()
+      }))
+      Group {
+        languageMenu("Translate into",\.target)
+        languageMenu("Fallback language",\.fallback,fallback:true)
+        exclusions(false)
+        toggle("Translate missing lines on this Mac",binding(\.translateMissing))
+        Text("Uses supplied translations first. Install language pairs in System Settings → General → Language & Region. Fallback applies when the song is already in your target language.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        if p.missingLanguage {Button("Retry on-device translation"){p.prepareCompanions()}}
+      }.disabled(!style.translated())
+      step("Translation size",binding(\.secondary),50...175,5)
+      Text("Scales both translations and pronunciation. Language overrides are shared with the style editor.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+    }
+  }
+  private var timing:some View {
+    VStack(alignment:.leading,spacing:14){
+      Text("Lyrics timing").font(.headline)
+      step("Timing offset",binding(\.shift),-150...150,seconds:true)
+      step("Word-synced trim",binding(\.words),-50...50,seconds:true)
+      step("Line-synced trim",binding(\.lines),-50...50,seconds:true)
+      Text("Positive values show lyrics later. The matching trim is added to the global offset.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      Button("Reset global timing"){
+        book.options.shift=0;book.options.words=0;book.options.lines=0;book.commit()
+      }
+    }
+  }
+  private func source(_ source:LyricSource,_ index:Int)->some View {
+    let local=source.provider=="local"
+    let available=local ? p.localLyrics:p.online && (source.provider != "better" || p.betterLyrics) && (source.provider != "unison" || p.unison)
+    return HStack(spacing:10){
+      Toggle(source.title,isOn:Binding(get:{order.enabled(source)},set:{on in
+        var new=order
+        if on {new.disabled.remove(source.rawValue)} else {new.disabled.insert(source.rawValue)}
+        book.options.sources=new;book.commit()
+      })).labelsHidden().accessibilityLabel(source.title+" · "+source.timing)
+      VStack(alignment:.leading,spacing:3){
+        Text(source.title).fontWeight(.semibold)
+        Text(source.timing+(local ? " · Local cache":"")+(available ? "":(!local && p.localLyrics ? " · Cache only":" · Access off"))).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      }.opacity(order.enabled(source) ? 1:0.55)
+      Spacer()
+      ForEach([-1,1],id:\.self){ delta in
+        Button {
+          book.options.sources.move(source,delta);book.commit()
+        } label:{Image(systemName:delta<0 ? "arrow.up":"arrow.down").frame(width:32,height:26).crystal()}
+          .buttonStyle(.plain).disabled(!order.ordered.indices.contains(index+delta))
+          .accessibilityLabel((delta<0 ? "Move up ":"Move down ")+source.title+" · "+source.timing)
+      }
+    }
+  }
+  var body:some View {
+    switch item {
+    case .typography: appearance
+    case .companions: languages
+    case .trims: timing
+    default:
+      VStack(alignment:.leading,spacing:12){
+        Text("Lyrics sources").font(.headline)
+        Text("Higher rows win when matches arrive. Local cache entries require matching ytm-rs files. Imported lyrics and a song’s manually selected source take priority.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        ForEach(Array(order.ordered.enumerated()),id:\.element){index,variant in
+          if index>0 {Divider()}
+          source(variant,index)
+        }
+        Button("Reset source priority"){book.options.sources=LyricOrder();book.commit()}.buttonStyle(CollectionButton())
+      }
+    }
   }
 }

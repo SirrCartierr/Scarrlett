@@ -1,6 +1,6 @@
 # Your library and privacy
 
-Updated for 1.3.0. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
+Updated for 1.3.1. Lyric display options, source priority, language choices and timing adjustments travel with signed-in style sync. Missing-line translation uses installed macOS language models. It does not submit lyric text to Google or any other online translation service. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
 
 ## Listening without an account
 

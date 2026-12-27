@@ -80,7 +80,8 @@ actor LyricDepot {
     var failure = ""
     var cached = false
     var refreshing = false
-    var best:LyricSheet { sheets.max { $0.priority < $1.priority } ?? .init(status:failure) }
+    var order:LyricOrder?
+    var best:LyricSheet { sheets.max { (order?.rank($0) ?? $0.priority) < (order?.rank($1) ?? $1.priority) } ?? .init(status:failure) }
   }
   private typealias Sink = AsyncStream<Result>.Continuation
   private struct Flight {
@@ -98,8 +99,10 @@ actor LyricDepot {
   private var completed = [String:(Date,Result)]()
   let directory:URL
   typealias Provider = @Sendable (String,SongInfo,String) async -> LyricSheet
+  let builtin:Bool
   let provider:Provider
   init(directory:URL = URL.cachesDirectory.appending(path:"Scarrlett/Lyrics-v2"),provider:Provider? = nil) {
+    builtin=provider==nil
     self.directory = directory
     self.provider = provider ?? { source,song,id in
       switch source {
@@ -151,11 +154,13 @@ actor LyricDepot {
     }
   }
 
-  func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,local:Bool=false) -> AsyncStream<Result> {
-    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + (local ? "|y":"")
+  func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,local:Bool=false,order:LyricOrder?=nil) -> AsyncStream<Result> {
+    let preferences=order.map{"|131:"+$0.active.map(\.rawValue).joined(separator:",")} ?? ""
+    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + (local ? "|y":"") + preferences
     let (stream,sink) = AsyncStream<Result>.makeStream(bufferingPolicy:.bufferingNewest(2))
-    var seed=Result()
-    if !force, let hit=cached(key,song:song) {
+    var seed=Result(order:order)
+    if !force, var hit=cached(key,song:song) {
+      hit.order=order
       sink.yield(hit)
       if !hit.refreshing {sink.finish();return stream}
       seed=hit
@@ -178,9 +183,16 @@ actor LyricDepot {
         if song.duration>0 || !song.album.isEmpty {sources.append("lrclib")}
         if better && song.duration>0 && !song.album.isEmpty {sources.append("better")}
       }
+      if let order {
+        sources.removeAll { source in
+          source != "local" && !order.active.contains(where:{$0.provider==source})
+        }
+      }
+      let useCache=builtin
       await withTaskGroup(of:LyricSheet.self) { group in
         for source in sources {
           group.addTask {
+            if useCache && source=="local" {return LocalLyrics.read(id:id,song:song,order:order)}
             var sheet = await provider(source,song,id)
             if sheet.status == "Lyrics service unavailable", !Task.isCancelled {
               try? await Task.sleep(for:.milliseconds(600))
@@ -190,12 +202,19 @@ actor LyricDepot {
           }
         }
         var result = seed, transient = false, instrumental = false
+        result.order=order
         var refreshed=Set<String>()
-        for await sheet in group {
+        for await raw in group {
+          var sheet=raw
+          if let order, sheet.credit=="LRCLIB", !sheet.plain.isEmpty, !sheet.lines.isEmpty,
+             let plain=order.active.firstIndex(of:.LrclibPlain),
+             plain < (order.active.firstIndex(of:.LrclibSynced) ?? Int.max) {
+            sheet.lines=[]
+          }
           guard !Task.isCancelled, active[key]?.generation == generation else { return }
           if sheet.status == "Instrumental" { instrumental = true }
           if sheet.status == "Lyrics service unavailable" { transient = true }
-          guard sheet.valid(for:song) else { continue }
+          guard (order?.rank(sheet) ?? 0)>=0,sheet.valid(for:song) else { continue }
           if let i=result.sheets.firstIndex(where:{$0.credit==sheet.credit}) {
             if sheet.priority<result.sheets[i].priority { continue }
             result.sheets[i]=sheet

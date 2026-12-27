@@ -36,6 +36,16 @@ import UniformTypeIdentifiers
     self.likes = likes
     self.lyrics = lyrics
     self.artwork = artwork; self.resolve=resolve
+    styles.onChange={ [weak self] old,new in
+      guard let self else{return}
+      let a=old.options ?? LyricPreferences(),b=new.options ?? LyricPreferences()
+      if a.sources != b.sources {self.sourcesChanged()}
+      if a.shift != b.shift || a.words != b.words || a.lines != b.lines {self.locate()}
+      if a.target != b.target || a.fallback != b.fallback || a.translateMissing != b.translateMissing ||
+          old.style.reading != new.style.reading || old.style.languages != new.style.languages {
+        self.prepareCompanions()
+      }
+    }
     if library != nil {
       if store.owner==nil && !store.defaults.bool(forKey:"collection.imported.120"),
          let old=store.defaults.data(forKey:"likedSongs.v1"),
@@ -164,7 +174,38 @@ import UniformTypeIdentifiers
   }
   var error = ""
   var status = ""
-  var sheet = LyricSheet() { didSet { sheetID = UUID(); locate() } }
+  private(set) var wordTimed=false
+  private(set) var companionRows=[Line]()
+  private(set) var companionID=UUID()
+  private(set) var missingLanguage=false
+  @ObservationIgnored private var companionTask:Task<Void,Never>?
+  func prepareCompanions(){
+    companionTask?.cancel()
+    missingLanguage=false
+    companionRows=[]
+    companionID=UUID()
+    guard !sheet.empty else{return}
+    let id=sheetID,original=sheet,options=styles.options,style=styles.style
+    companionTask=Task { [weak self] in
+      let rows=await VerseLayout.shared.lines(for:id,sheet:original)
+      guard !Task.isCancelled,self?.sheetID==id else{return}
+      let (rendered,missing)=await CompanionTranslation.resolve(rows,options:options,style:style)
+      guard !Task.isCancelled,let self,sheetID==id else{return}
+      companionRows=rendered
+      missingLanguage=missing
+      companionID=UUID()
+    }
+  }
+  func miniLine(_ i:Int)->String {
+    let line=companionRows.indices.contains(i) ? companionRows[i]:sheet.lines[i]
+    return line.displayed(only:styles.options.romanOnly,style:styles.style).words
+  }
+  var sheet = LyricSheet() { didSet {
+    sheetID=UUID()
+    wordTimed=sheet.quality==3
+    locate()
+    prepareCompanions()
+  } }
   var offset = 0.0 { didSet { locate() } }
   var tracks: [URL] = [] {didSet {if queuedLocal != nil {resetTransitions()}}}
   var index = 0
@@ -293,6 +334,7 @@ import UniformTypeIdentifiers
     manual.replace(state.waiting.map { var item=$0.track; item.occurrence=UUID();return item })
   }
   func detach() {
+    companionTask?.cancel()
     onNetworkReturn=nil
     ticker?.cancel();ticker=nil;events=nil
     stop();clearQueue();select("YouTube Music")
@@ -316,7 +358,9 @@ import UniformTypeIdentifiers
   private var localVolume = 70
   private var revision = 0
   var duration: Double { resolvedDuration > 0 ? resolvedDuration : info?.duration ?? 0 }
-  var lyricTime: Double { time + offset }
+  var effectiveOffset:Double {offset-styles.options.delay(wordTimed:wordTimed)}
+  var lyricTime: Double { time + effectiveOffset }
+  var lyricInterval:Double? {styles.options.refresh && !ProcessInfo.processInfo.economise ? nil:1.0/60}
   private(set) var active:Int?
   func locate(at time:Double?=nil) {
     let index=lineIndex(at:time ?? lyricTime)
@@ -335,7 +379,7 @@ import UniformTypeIdentifiers
     guard playing, !seeking else { return lyricTime }
     if let stream,stream.timeControlStatus != .playing || (prepared?.item != nil && stream.currentItem === prepared?.item) { return lyricTime }
     let sample = stream?.currentTime().seconds ?? audio?.currentTime ?? time
-    return sample.isFinite ? sample+offset : lyricTime
+    return sample.isFinite ? sample+effectiveOffset : lyricTime
   }
   private func scheduleLyrics() {
     scheduleTask?.cancel()
@@ -350,7 +394,8 @@ import UniformTypeIdentifiers
     let candidates = upcoming.prefix(2) + (autoplay && !loop ? suggested.prefix(2) : [])
     let next = online && onlinePath && !asleep && streaming && playing && !repeatOne ? Array(candidates.prefix(2)) : []
     let include=unison,better=betterLyrics,local=localLyrics
-    let suffix=String(include)+String(better)+String(local)
+    let order=styles.options.sources
+    let suffix=String(include)+String(better)+String(local)+order.active.map(\.rawValue).joined(separator:",")
     let keys = Set(next.map { $0.queueID + suffix })
     for key in preloads.keys where !keys.contains(key) { preloads.removeValue(forKey:key)?.cancel() }
     for t in next {
@@ -358,7 +403,7 @@ import UniformTypeIdentifiers
       guard let id = t.uri, preloads[key] == nil else { continue }
       preloads[key] = Task(priority:.utility) { [lyrics] in
         guard !Task.isCancelled else { return }
-        for await _ in await lyrics.listen(t.song,id:id,unison:include,better:better,local:local) {
+        for await _ in await lyrics.listen(t.song,id:id,unison:include,better:better,local:local,order:order) {
           if Task.isCancelled { return }
         }
       }
@@ -494,6 +539,7 @@ import UniformTypeIdentifiers
   private func lookup(force:Bool=false,reset:Bool=false) {
     guard let song=info, let key=recordingKey else { return }
     searchTask?.cancel()
+    let order=styles.options.sources
     let request=UUID(), include=unison, id=uri,better=betterLyrics,local=localLyrics
     lyricsVersion=request
     alternatives=[]
@@ -525,7 +571,7 @@ import UniformTypeIdentifiers
       }
       guard online else {
         if local {
-          let cached=await Task.detached {LocalLyrics.read(id:id,song:song)}.value
+          let cached=await Task.detached {LocalLyrics.read(id:id,song:song,order:order)}.value
           if !Task.isCancelled,request==lyricsVersion,!cached.empty {sheet=cached}
         }
         return
@@ -539,7 +585,7 @@ import UniformTypeIdentifiers
           try? await Task.sleep(for:.seconds(attempt == 1 ? 8:25))
           guard !Task.isCancelled, request == lyricsVersion else { return }
         }
-        for await result in await lyrics.listen(target,id:id,unison:include,force:force || attempt > 0,better:better,local:local) {
+        for await result in await lyrics.listen(target,id:id,unison:include,force:force || attempt > 0,better:better,local:local,order:order) {
           guard !Task.isCancelled, request == lyricsVersion, uri == id, online else { return }
           alternatives=result.sheets
           cacheHit=result.cached
@@ -547,7 +593,7 @@ import UniformTypeIdentifiers
           // An explicit refresh can correct timings without changing the
           // provider or its score. Avoid bouncing between equal alternatives.
           let correction = !result.cached && best.credit==sheet.credit && best.priority==sheet.priority
-          if sheet.empty || (!best.empty && (best.priority > sheet.priority || correction)) {
+          if sheet.empty || (!best.empty && (order.rank(best) > order.rank(sheet) || correction)) {
             if best.lines != sheet.lines || best.plain != sheet.plain || best.status != sheet.status || best.credit != sheet.credit {sheet=best}
           }
         }
@@ -731,7 +777,7 @@ import UniformTypeIdentifiers
     case .shuffle(let on): shuffle = on
     }
   }
-  func seekLyric(_ line:Line) { seek(line.time-offset) }
+  func seekLyric(_ line:Line) { seek(line.time-effectiveOffset) }
   func seek(_ t: Double) { control(.seek(max(0, min(duration, t)))) }
   private func advance() {
     if index + 1 < tracks.count {

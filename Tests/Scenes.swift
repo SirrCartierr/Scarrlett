@@ -61,6 +61,15 @@ import SwiftUI
     for width in [750,820,930,1096,1300,1060,1440] {
       try shot("embedded-"+String(width),deck,Double(width),width==1060 ? 686:width==1440 ? 900:520)
     }
+    session.selectSettings(.lyrics)
+    try shot("lyrics-wide",deck,1060,686)
+    try shot("lyrics-compact",deck,750,520)
+    for item in [SettingItem.companions,.trims,.providers] {
+      let section=LyricSettings(p:p,item:item).buttonStyle(CollectionButton()).toggleStyle(.switch).padding(22).settingsGlass()
+        .padding(20).foregroundStyle(.white).environment(\.colorScheme,.dark)
+        .tint(Palette.champagne).background(Color(rgb:0x161214))
+      try shot("lyrics-"+item.rawValue,section,560,item == .providers ? 1570:item == .trims ? 340:710)
+    }
     session.selectSettings(.appearance)
     try shot("embedded-ms",deck.environment(\.locale,Locale(identifier:"ms")),930,520,contrast:true)
     session.settingsQuery="lyrics"

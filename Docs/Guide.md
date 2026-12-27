@@ -84,17 +84,27 @@ A lyric and its translation share the centre when both fit. If a translation mak
 
 Timed highlights follow supplied word or syllable boundaries. Lines without those cues use line emphasis. Untimed lyrics scroll manually. The Languages panel can override the default companion text for each language. Pronunciation may be automatic and can be wrong, especially for names, short verses and mixed languages.
 
+## Lyrics settings
+
+Open **Settings → Lyrics**. Presets, named styles, text size, font and weight share the editor’s saved style. Reset Typography keeps your colour and alignment choices. Quick line changes shorten automatic follow transitions. Display refresh mode requests the system animation cadence for timed highlights. The system can reduce it under load.
+
+**Romanized lyrics only** keeps the original where a reading is missing. Timed readings use their own cues when supplied. Use language overrides for exceptions. The fallback target applies when the source and target language are the same. Translation size scales both secondary lines relative to the saved style. For missing translations, optionally enable local translation and install supported language pairs in macOS Language & Region. Retry after downloading. The original stays available if a language is unsupported.
+
+**Timing** uses tenths of a second. A +0.3 s global shift with a −0.1 s line trim delays line-synced text by 0.2 s. A +0.2 s advance for the current recording then cancels that delay. Word timing uses the other trim. Global changes never rewrite imported lyrics.
+
 ## Finding lyrics
 
-Imports take priority, followed by matches you have saved. In the sliders menu, **YouTube Music and LRCLIB** controls online lookup. The existing online and Unison preferences are preserved. **Better Lyrics** and **Local ytm-rs lyrics** start enabled and have their own switches.
+Use **Lyrics sources** to rank the 18 timing and provider variants. The arrows set winner priority. Enabled providers may run concurrently to reduce waiting. Disabling the last variant for a provider removes it from new automatic requests. The direct providers are listed below. BiniLyrics, Portato, NetEase, Legato and Timed from the original use local cache data only. NetEase starts off. For online lookup and local access, use the corresponding switches above the list. The source ranking syncs as part of the style collection. Access permissions remain device preferences.
+
+Imports take priority, followed by matches you have saved. In the sliders menu, **Online lyric lookup** controls online lookup. The existing online and Unison preferences are preserved. **Better Lyrics** and **Local ytm-rs lyrics** start enabled and have their own switches.
 
 - YouTube Music receives the video ID. [LRCLIB](https://lrclib.net/) receives song metadata. **Find lyrics** also sends the search terms you enter to LRCLIB.
 - [Unison](https://unison.betterlyrics.org/) receives the video ID and can also search by song, artist and duration or album. The source and submitter links appear when available.
 - [Better Lyrics](https://docs.betterlyrics.org/) receives title, artist, album and duration for a public cached TTML lookup. A miss falls through to the other sources. No bundled API keys are needed.
 - Online lookups include up to two upcoming tracks while music plays. Turning off online lookup stops new online lyric requests. It does not disable audio streaming.
-- **Local ytm-rs lyrics** reads matching version 1 cache files in `~/Library/Application Support/ytm-rs/lyrics_cache`. Only candidate recording IDs are checked. No local lyric files are uploaded or modified. ytm-rs can stay closed. A separate release with matching metadata may be offered for your approval if the exact one lacks lyrics.
+- **Local ytm-rs lyrics** reads matching version 1 or 2 cache files in `~/Library/Application Support/ytm-rs/lyrics_cache`. Only candidate recording IDs are checked. No local lyric files are uploaded or modified. ytm-rs can stay closed. A separate release with matching metadata may be offered for your approval if the exact one lacks lyrics.
 
-The first usable result appears while other enabled sources finish. More precise timing, matching recording IDs and companion text can improve the result. **Source** and **Find lyrics** save your chosen lyrics for that video ID in `~/Library/Application Support/Scarrlett/Matches`. **Use automatic** clears the choice. You can also refresh automatic results. Alternate recordings are marked as approximate. Use the timing stepper for small adjustments.
+The first usable result appears while other enabled sources finish. Higher-priority enabled matches can replace it. Exact matches take precedence over approximate recordings. **Source** and **Find lyrics** save your chosen lyrics for that video ID in `~/Library/Application Support/Scarrlett/Matches`. **Use automatic** clears the choice. You can also refresh automatic results. Alternate recordings are marked as approximate. Use the timing stepper for small adjustments.
 
 Automatic matches are reused in memory for up to 30 minutes. Eligible LRCLIB, Better Lyrics and Unison results can be cached on disk for up to 24 hours, with earlier revalidation. Empty matches are kept in memory briefly. Temporary failures are retried. Lyrics, translations and timing quality vary by recording.
 

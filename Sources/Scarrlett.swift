@@ -64,9 +64,9 @@ struct Mini: View {
       VStack(alignment: .leading, spacing: 7) {
         Text(p.info?.title ?? p.source).font(.headline)
         if let i = p.active, p.sheet.lines.indices.contains(i) {
-          Text(p.sheet.lines[i].words).foregroundStyle(.secondary)
+          Text(p.miniLine(i)).foregroundStyle(.secondary)
           if nextLyric,p.sheet.lines.indices.contains(i+1) {
-            Text(p.sheet.lines[i+1].words).font(.caption).foregroundStyle(.secondary)
+            Text(p.miniLine(i+1)).font(.caption).foregroundStyle(.secondary)
           }
         } else {
           Text(p.info?.artist ?? "Open Scarrlett").foregroundStyle(.secondary)

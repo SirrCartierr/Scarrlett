@@ -25,6 +25,8 @@ struct Line: Equatable, Sendable, Codable {
   var pronunciation = ""
   var language = ""
   var finish: Double? = nil
+  var translations:[String:String]?
+  var romanCues:[Word]?
 
   static func timestamp(_ tag: Substring) -> Double? {
     let fields = tag.split(separator: ":", omittingEmptySubsequences: false)
@@ -116,6 +118,9 @@ struct LyricSheet: Sendable, Codable {
   var recordingID:Int? = nil
   var author = ""
   var authorURL: URL?
+  var plainRows:[Line]?
+  var sourceVariant:String?
+  var wordFormat:Bool?
   var quality: Int {
     if lines.contains(where: { $0.syllables.count > 1 && $0.cues.count > 1 }) { return 3 }
     return lines.isEmpty ? (plain.isEmpty ? 0 : 1) : 2
@@ -292,7 +297,7 @@ enum Catalog {
     result.approximate=alternate
     switch payload.format.lowercased() {
     case "ttml": result.lines = TimedXML.parse(payload.lyrics)
-    case "lrc": result.lines = Line.parse(payload.lyrics)
+    case "lrc": result.lines = Line.parse(payload.lyrics);result.wordFormat=true
     case "plain": result.plain = payload.lyrics
     default: return .init()
     }

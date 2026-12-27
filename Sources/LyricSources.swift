@@ -98,10 +98,12 @@ enum LocalLyrics {
   private struct File:Decodable {
     let version:Int,video_id:String,set:Collection
     struct Collection:Decodable { let sources:[Source] }
-    struct Source:Decodable { let provider:String,lines:[Row];let language:String? }
+    struct Source:Decodable { let provider:String,lines:[Row];let language:String?;let unison:Credit? }
+    struct Credit:Decodable {let video_id:String;let submitter:[String]?}
     struct Row:Decodable {
       let start:Double,dur:Double,text:String
       let parts:[Part]?
+      let timed_roman:[Part]?
       let translations:[[String]]?
       let romanization:String?
       let instrumental:Bool?
@@ -127,41 +129,53 @@ enum LocalLyrics {
       return raw
     }
   }
-  static func read(id:String,song:SongInfo,folder:URL=root)->LyricSheet {
+  static func read(id:String,song:SongInfo,folder:URL=root,order:LyricOrder?=nil)->LyricSheet {
     guard id.wholeMatch(of:/[a-zA-Z0-9_-]{11}/) != nil else {return .init()}
+    var best=LyricSheet()
     for suffix in ["0","1"] {
       let file=folder.appending(component:"\(id)-\(suffix).json.gz")
       guard let meta=try? file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
             meta.isRegularFile==true,meta.isSymbolicLink != true,(meta.fileSize ?? Int.max)<1_000_000,
             let packed=try? Data(contentsOf:file),let data=expand(packed),
             let decoded=try? JSONDecoder().decode(File.self,from:data),
-            decoded.version==1,decoded.video_id==id else {continue}
-      var best=LyricSheet()
-      for source in decoded.set.sources.prefix(16) where !source.lines.isEmpty {
-        // Unison requires contributor links. Its direct provider supplies those.
-        guard !source.provider.hasPrefix("Unison") else {continue}
+            [1,2].contains(decoded.version),decoded.video_id==id else {continue}
+      for source in decoded.set.sources.prefix(32) where !source.lines.isEmpty {
+        if source.provider.hasPrefix("Unison"),source.unison?.video_id != id {continue}
         let credit=source.provider.hasPrefix("Binimum") ? "BiniLyrics" :
           source.provider.hasPrefix("BLyrics") ? "Better Lyrics":String(source.provider.prefix(38))
-        let timed=source.lines.contains{$0.start>0}
+        let timed=LyricSource(rawValue:source.provider).map{!$0.rawValue.hasSuffix("Plain")} ?? source.lines.contains{$0.start>0}
         let lines=source.lines.map { row in
-          let parts=(row.parts ?? []).compactMap { part ->Line.Word? in
+          func cue(_ part:File.Part)->Line.Word? {
             guard !part.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
                   part.start>=0,part.dur>=0 else {return nil}
             return .init(time:part.start/1000,text:part.text,end:(part.start+part.dur)/1000)
           }
+          let parts=(row.parts ?? []).compactMap(cue)
           let translations=(row.translations ?? []).filter{$0.count==2}
           let translation=(translations.first{$0[0]=="en"} ?? translations.first)?.last ?? ""
           return Line(time:row.start/1000,words:row.instrumental==true ? "":row.text,
                       translation:translation,syllables:parts,pronunciation:row.romanization ?? "",
-                      language:source.language ?? "",finish:(row.start+row.dur)/1000)
+                      language:source.language ?? "",finish:(row.start+row.dur)/1000,translations:Dictionary(translations.map{(LyricLanguage.normalize($0[0]),$0[1])},uniquingKeysWith:{a,_ in a}),romanCues:row.timed_roman?.compactMap(cue))
         }
-        let s=LyricSheet(lines:timed ? lines:[],plain:timed ? "":lines.map(\.words).joined(separator:"\n"),
+        var s=LyricSheet(lines:timed ? lines:[],plain:timed ? "":lines.map(\.words).joined(separator:"\n"),
                          credit:credit+" · local ytm-rs")
-        if s.valid(for:song) && s.priority>best.priority {best=s}
+        if !timed {s.plainRows=lines}
+        if let credit=source.unison,credit.video_id==id {
+          let base=URL(string:"https://unison.betterlyrics.org")!
+          s.sourceURL=base.appending(path:"song").appending(component:id)
+          if let pair=credit.submitter,pair.count==2 {
+            s.author=String(pair[0].prefix(100))
+            s.authorURL=base.appending(path:"curator").appending(component:pair[1])
+          }
+        }
+        if let variant=LyricSource(rawValue:source.provider) {
+          s.sourceVariant=variant.rawValue
+          s.credit=variant.title+" · local ytm-rs"
+        }
+        if s.valid(for:song) && (order?.rank(s) ?? s.priority) > (order?.rank(best) ?? best.priority) {best=s}
       }
-      if !best.empty {return best}
     }
-    return .init()
+    return best
   }
 }
 
@@ -191,5 +205,76 @@ struct LyricChoices:Sendable {
       else {return nil}
       return sheet
     }
+  }
+}
+
+// Stable IDs are also the names stored by the local ytm-rs cache.
+enum LyricSource:String,CaseIterable,Sendable {
+  case BLyricsRich, UnisonRich, BinimumRich, UnisonWord, PortatoRich, NeteaseWord
+  case BLyricsSynced, UnisonSynced, BinimumSynced, LrclibSynced, LegatoSynced
+  case NeteaseSynced, OriginalRetimed, YoutubeSynced, UnisonPlain, LrclibPlain, NeteasePlain, YoutubePlain
+
+  var provider:String {
+    switch self {
+    case .BLyricsRich,.BLyricsSynced: "better"
+    case .UnisonRich,.UnisonWord,.UnisonSynced,.UnisonPlain: "unison"
+    case .LrclibSynced,.LrclibPlain: "lrclib"
+    case .YoutubeSynced,.YoutubePlain: "music"
+    default: "local"
+    }
+  }
+  var title:String {
+    switch self {
+    case .BLyricsRich,.BLyricsSynced: "Better Lyrics"
+    case .UnisonRich,.UnisonWord,.UnisonSynced,.UnisonPlain: "Unison"
+    case .BinimumRich,.BinimumSynced: "BiniLyrics"
+    case .LrclibSynced,.LrclibPlain: "LRCLIB"
+    case .YoutubeSynced,.YoutubePlain: "YouTube Music"
+    case .PortatoRich: "QQ Music (Portato)"
+    case .LegatoSynced: "KuGou (Legato)"
+    case .OriginalRetimed: "Timed from the original"
+    default: "NetEase Cloud Music"
+    }
+  }
+  var timing:String {
+    switch self {
+    case .BLyricsRich,.UnisonRich,.BinimumRich: "Syllable synced"
+    case .UnisonWord,.PortatoRich,.NeteaseWord: "Word synced"
+    default: rawValue.hasSuffix("Plain") ? "Not synced":"Line synced"
+    }
+  }
+  static func identify(_ sheet:LyricSheet)->Self? {
+    if let code=sheet.sourceVariant,let variant=Self(rawValue:code){return variant}
+    switch sheet.credit {
+    case "Better Lyrics": return sheet.quality==3 ? .BLyricsRich:.BLyricsSynced
+    case "Lyrics from Unison":
+      if sheet.quality==3 {return sheet.wordFormat==true ? .UnisonWord:.UnisonRich}
+      return sheet.quality==2 ? .UnisonSynced:.UnisonPlain
+    case "LRCLIB":return sheet.lines.isEmpty ? .LrclibPlain:.LrclibSynced
+    case "YouTube Music":return sheet.lines.isEmpty ? .YoutubePlain:.YoutubeSynced
+    default:return nil
+    }
+  }
+}
+
+struct LyricOrder:Codable,Equatable,Sendable {
+  var ids=LyricSource.allCases.map(\.rawValue)
+  var disabled=Set(LyricSource.allCases.filter{$0.rawValue.hasPrefix("Netease")}.map(\.rawValue))
+  var ordered:[LyricSource] {
+    var seen=Set<LyricSource>()
+    return (ids.compactMap(LyricSource.init(rawValue:))+LyricSource.allCases).filter{seen.insert($0).inserted}
+  }
+  var active:[LyricSource] {ordered.filter{!disabled.contains($0.rawValue)}}
+  func enabled(_ source:LyricSource)->Bool {!disabled.contains(source.rawValue)}
+  mutating func move(_ source:LyricSource,_ delta:Int){
+    var rows=ordered
+    guard let i=rows.firstIndex(of:source),rows.indices.contains(i+delta) else{return}
+    rows.swapAt(i,i+delta)
+    ids=rows.map(\.rawValue)
+  }
+  func rank(_ sheet:LyricSheet)->Int {
+    guard let variant=LyricSource.identify(sheet) else{return sheet.empty ? 0:sheet.priority}
+    guard let i=active.firstIndex(of:variant) else{return -1}
+    return (sheet.approximate ? 1:100)+(LyricSource.allCases.count-i)
   }
 }
