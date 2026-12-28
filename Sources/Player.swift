@@ -271,16 +271,13 @@ import UniformTypeIdentifiers
   var betterLyrics = UserDefaults.standard.object(forKey:"betterLyrics") as? Bool ?? true {
     didSet { UserDefaults.standard.set(betterLyrics,forKey:"betterLyrics");sourcesChanged() }
   }
-  var localLyrics = UserDefaults.standard.object(forKey:"localLyrics") as? Bool ?? true {
-    didSet { UserDefaults.standard.set(localLyrics,forKey:"localLyrics");sourcesChanged() }
-  }
+  private(set) var lyricReports=[String:String]()
   private func sourcesChanged() {
     scheduleLyrics()
     if streaming && sheet.credit != "Imported lyrics" {lookup(reset:true)}
   }
   var alternatives = [LyricSheet]()
   private(set) var pinnedLyrics=false
-  private(set) var otherRelease:LyricSheet?
   private(set) var findingLyrics=false
   var sheetID = UUID()
   var online = UserDefaults.standard.bool(forKey: "online") {
@@ -393,9 +390,9 @@ import UniformTypeIdentifiers
     validateNext()
     let candidates = upcoming.prefix(2) + (autoplay && !loop ? suggested.prefix(2) : [])
     let next = online && onlinePath && !asleep && streaming && playing && !repeatOne ? Array(candidates.prefix(2)) : []
-    let include=unison,better=betterLyrics,local=localLyrics
+    let include=unison,better=betterLyrics
     let order=styles.options.sources
-    let suffix=String(include)+String(better)+String(local)+order.active.map(\.rawValue).joined(separator:",")
+    let suffix=String(include)+String(better)+order.active.map(\.rawValue).joined(separator:",")
     let keys = Set(next.map { $0.queueID + suffix })
     for key in preloads.keys where !keys.contains(key) { preloads.removeValue(forKey:key)?.cancel() }
     for t in next {
@@ -403,7 +400,7 @@ import UniformTypeIdentifiers
       guard let id = t.uri, preloads[key] == nil else { continue }
       preloads[key] = Task(priority:.utility) { [lyrics] in
         guard !Task.isCancelled else { return }
-        for await _ in await lyrics.listen(t.song,id:id,unison:include,better:better,local:local,order:order) {
+        for await _ in await lyrics.listen(t.song,id:id,unison:include,better:better,order:order) {
           if Task.isCancelled { return }
         }
       }
@@ -500,7 +497,7 @@ import UniformTypeIdentifiers
     coverTask?.cancel()
     searchTask?.cancel()
     lyricsVersion = UUID()
-    pinnedLyrics=false;findingLyrics=false;otherRelease=nil
+    pinnedLyrics=false;findingLyrics=false;lyricReports=[:]
     selectionID=UUID()
     cover = nil
     accent=0xffbeb7
@@ -540,11 +537,11 @@ import UniformTypeIdentifiers
     guard let song=info, let key=recordingKey else { return }
     searchTask?.cancel()
     let order=styles.options.sources
-    let request=UUID(), include=unison, id=uri,better=betterLyrics,local=localLyrics
+    let request=UUID(), include=unison, id=uri,better=betterLyrics
     lyricsVersion=request
     alternatives=[]
     pinnedLyrics=false
-    otherRelease=nil
+    lyricReports=[:]
     findingLyrics=online && streaming
     if reset || sheet.empty {sheet = .init(status:findingLyrics ? LyricSheet.loading : "")}
     let files = [lyricURL(key)] + (key == song.key ? [] : [lyricURL(song.key)])
@@ -569,13 +566,7 @@ import UniformTypeIdentifiers
         guard !Task.isCancelled, request==lyricsVersion else {return}
         if let selection {sheet=selection;pinnedLyrics=true;return}
       }
-      guard online else {
-        if local {
-          let cached=await Task.detached {LocalLyrics.read(id:id,song:song,order:order)}.value
-          if !Task.isCancelled,request==lyricsVersion,!cached.empty {sheet=cached}
-        }
-        return
-      }
+      guard online else {return}
       var target=song
       if target.duration == 0 { target.duration=duration }
       // Unknown durations must not yield a timed, metadata-only match.
@@ -585,9 +576,10 @@ import UniformTypeIdentifiers
           try? await Task.sleep(for:.seconds(attempt == 1 ? 8:25))
           guard !Task.isCancelled, request == lyricsVersion else { return }
         }
-        for await result in await lyrics.listen(target,id:id,unison:include,force:force || attempt > 0,better:better,local:local,order:order) {
+        for await result in await lyrics.listen(target,id:id,unison:include,force:force || attempt > 0,better:better,order:order) {
           guard !Task.isCancelled, request == lyricsVersion, uri == id, online else { return }
-          alternatives=result.sheets
+          lyricReports=result.reports
+          alternatives=result.sheets.sorted{order.rank($0)>order.rank($1)}
           cacheHit=result.cached
           let best=result.best
           // An explicit refresh can correct timings without changing the
@@ -599,43 +591,13 @@ import UniformTypeIdentifiers
         }
         if sheet.status != LyricSheet.temporary { break }
       }
-      if local,sheet.empty,sheet.status==LyricSheet.missing,!target.album.isEmpty,
-         !target.artist.isEmpty,target.duration>0 {
-        // A second catalogue ID could be a clean edit. Only offer it when
-        // title, complete credits, album and length agree. Never auto-attach.
-        let known=recent+likes.items
-        let alternate=await Self.findOtherRelease(known,id:id,song:target)
-        guard !Task.isCancelled,request==lyricsVersion,uri==id else {return}
-        otherRelease=alternate
-      }
     }
-  }
-
-  nonisolated private static func findOtherRelease(_ known:[LikedTrack],id:String,song:SongInfo) async -> LyricSheet? {
-    var tried=Set([id])
-    func local(_ list:[LikedTrack])->LyricSheet? {
-      let norm=SongInfo.normalized
-      for record in list {
-        guard let candidate=record.uri,tried.insert(candidate).inserted,
-              record.song.titleKey==song.titleKey,record.song.edition==song.edition,
-              norm(song.artist)==norm(record.song.artist),norm(song.album)==norm(record.song.album),
-              abs(song.duration-record.song.duration)<=1 else {continue}
-        var result=LocalLyrics.read(id:candidate,song:song)
-        if !result.empty {result.approximate=true;return result}
-      }
-      return nil
-    }
-    if let hit=local(known) {return hit}
-    guard !Task.isCancelled,FileManager.default.fileExists(atPath:LocalLyrics.root.path),
-          let tracks=try? await MusicAPI.shared.get(.search(song.title+" "+song.artist,.song)).songs else {return nil}
-    return local(tracks)
-
   }
   func choose(_ lyrics: LyricSheet) {
     searchTask?.cancel()
     lyricsVersion=UUID()
     findingLyrics=false
-    otherRelease=nil
+    lyricReports=[:]
     sheet = lyrics
   }
 

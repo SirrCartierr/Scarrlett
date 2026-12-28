@@ -108,3 +108,7 @@ bash Tests/profile.sh Sources LiveLyrics window PlayerWindow118
 ```
 
 Open Profile-LiveLyrics.app inside .build/perf for the muted Now Playing check. It starts on the Part 2 recording. The controls below the player switch between two releases and the shorter original, seek, resize and exit. The test keeps its saved matches and lyric cache in a test folder under the temporary directory. Successful results depend on local cache availability and current upstream responses.
+
+### 1.3.2 lyric checks
+
+Run `bash Tests/ui.sh Sources Direct132 Direct132 -Onone` for offline decoding, priority and retiming checks. Prefix with `SCARRLETT_LIVE_132=1` to request public-domain carol text using a temporary depot. Inspect each provider status and timing count separately. A passing live process requires at least one valid result and does not certify every service.

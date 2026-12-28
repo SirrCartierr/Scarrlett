@@ -2,24 +2,24 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.3.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.3.1/Scarrlett-1.3.1.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.3.1.md)
+**[Download Scarrlett 1.3.2](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.3.2/Scarrlett-1.3.2.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.3.2.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.3.1 · build 26
+## What’s new in 1.3.2 · build 27
 
-Open **Settings → Lyrics** to adjust typography, romanization, translation, timing and source priority while playback continues. All 18 source variants are listed. Four services support direct lookup. The remaining providers use matching local ytm-rs files. [How lyric sources work](Docs/Guide.md#finding-lyrics).
+A seven-petal scarlet flower now marks Scarrlett. Open **Settings → Lyrics** to rank 18 source variants and check lookup results. Scarrlett works independently of ytm-rs. Better Lyrics and QQ Music can return access restrictions. [How lyric sources work](Docs/Guide.md#finding-lyrics).
 
-![Integrated Lyrics settings](Docs/Lyrics-1.3.1.png)
+[Build brief](Docs/Build-Prompt-1.3.2.md)
 
 ## Highlights from 1.3.0
 
-<img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s red S on black">
+<img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s scarlet flower">
 
 - **Settings inside the player.** Press **⌘,** for General or click your avatar for Profile. Search across sections, edit your profile and check for updates while the playback bar stays available. On narrow windows use the Settings back button to browse categories.
-- **New identity.** A scarlet S marks the app. Champagne highlights complement the crimson waves. Use Appearance to customize your accent or recover the former pink.
+- **Appearance.** Champagne highlights complement the crimson waves. Customize the accent in Appearance.
 - **More controls.** Pin the main window, put the mini player on all desktops, see the next lyric, keep the seek handle visible or try a local EQ preset.
 - **Liquid Glass profile.** The profile and editor now use glass controls, a framed portrait and Scarrlett’s crimson waves. Library shortcuts adapt to narrow windows.
 - **Profile & Settings.** Click the avatar or press **⌘,**. Edit your profile, view listening time and favourite artists, search settings and create themes. Signed-in profile edits sync separately from your library.
@@ -37,7 +37,7 @@ Open **Settings → Lyrics** to adjust typography, romanization, translation, ti
 1. Download the ZIP, unzip it and drag **Scarrlett.app** into Applications. This build is locally signed and has no Apple notarisation. macOS may block it on first launch. You can also [build it from source](#build-from-source).
 2. Choose a song on **Home**, browse **Explore** or press **⌘K** to search. Streaming requires internet access. No separate player, account or pasted URL is required for public tracks.
 3. Click the cover, title or credits in the bottom bar to open **Now Playing**. Switch between **Artwork** and **Lyrics**. Press **Esc** to go back.
-4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **Online lyric lookup**. You can switch Unison, Better Lyrics and local ytm-rs matching on or off separately.
+4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **Online lyric lookup**. Choose individual sources in Settings → Lyrics.
 
 ### Follow the music
 
@@ -56,7 +56,7 @@ Use the heart to save a track and its cover in **Library → Liked Songs**. Open
 
 ## Lyrics and privacy
 
-Online lyrics are optional. Enabled providers can receive recording IDs or song details for the current track and up to two upcoming tracks. Better Lyrics receives title, artist, album and duration when online lookup is enabled. Local ytm-rs matching reads files on your Mac without uploading them. [See what each provider receives](Docs/Guide.md#finding-lyrics).
+Online lyrics are optional. Enabled providers can receive recording IDs or song details for the current track and up to two upcoming tracks. [See what each provider receives](Docs/Guide.md#finding-lyrics).
 
 Timing and translations depend on the recording. Scarrlett uses supplied word, syllable or line timings and displays plain text when timing is unavailable. You can also [import LRC or TTML lyrics](Docs/Guide.md#lyric-files).
 

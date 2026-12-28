@@ -206,7 +206,7 @@ enum Catalog {
       of: "+", with: "%2B")
     guard let url = parts.url else { throw URLError(.badURL) }
     var request = URLRequest(url: url, timeoutInterval: 7)
-    request.setValue("Scarrlett/1.1.8 (https://github.com/SirrCartierr/Scarrlett)", forHTTPHeaderField: "User-Agent")
+    request.setValue("Scarrlett/1.3.2 (https://github.com/SirrCartierr/Scarrlett)", forHTTPHeaderField: "User-Agent")
     let (data, response) = try await MusicNetwork.lyrics.data(for: request)
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     if http.statusCode == 404 { return nil }

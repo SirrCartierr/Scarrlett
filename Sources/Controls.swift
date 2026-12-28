@@ -116,8 +116,6 @@ struct Options: View {
       Toggle("Online lyric lookup", isOn: $p.online)
       Toggle("Also search Unison", isOn: $p.unison).disabled(!p.online)
       Toggle("Better Lyrics",isOn:$p.betterLyrics).disabled(!p.online)
-      Toggle("Local ytm-rs lyrics",isOn:$p.localLyrics)
-        .help("Read matching lyrics on this Mac by recording ID. No local files are uploaded.")
       Text("Enabled online services receive song details for this track and upcoming songs. Unison also receives the video ID.").font(.caption)
         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       if p.info != nil {

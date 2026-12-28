@@ -94,15 +94,16 @@ Open **Settings → Lyrics**. Presets, named styles, text size, font and weight 
 
 ## Finding lyrics
 
-Use **Lyrics sources** to rank the 18 timing and provider variants. The arrows set winner priority. Enabled providers may run concurrently to reduce waiting. Disabling the last variant for a provider removes it from new automatic requests. The direct providers are listed below. BiniLyrics, Portato, NetEase, Legato and Timed from the original use local cache data only. NetEase starts off. For online lookup and local access, use the corresponding switches above the list. The source ranking syncs as part of the style collection. Access permissions remain device preferences.
+Use **Lyrics sources** to rank the 18 timing and provider variants. The arrows set winner priority. Enabled providers may run concurrently to reduce waiting. Disabling the last variant for a provider removes it from new automatic requests. NetEase starts off. Ranking syncs with lyric styles. Online access remains a device preference.
 
-Imports take priority, followed by matches you have saved. In the sliders menu, **Online lyric lookup** controls online lookup. The existing online and Unison preferences are preserved. **Better Lyrics** and **Local ytm-rs lyrics** start enabled and have their own switches.
+Imports take priority, followed by matches you have saved. In the sliders menu, **Online lyric lookup** controls online lookup. The existing online and Unison preferences are preserved.
 
 - YouTube Music receives the video ID. [LRCLIB](https://lrclib.net/) receives song metadata. **Find lyrics** also sends the search terms you enter to LRCLIB.
 - [Unison](https://unison.betterlyrics.org/) receives the video ID and can also search by song, artist and duration or album. The source and submitter links appear when available.
 - [Better Lyrics](https://docs.betterlyrics.org/) receives title, artist, album and duration for a public cached TTML lookup. A miss falls through to the other sources. No bundled API keys are needed.
 - Online lookups include up to two upcoming tracks while music plays. Turning off online lookup stops new online lyric requests. It does not disable audio streaming.
-- **Local ytm-rs lyrics** reads matching version 1 or 2 cache files in `~/Library/Application Support/ytm-rs/lyrics_cache`. Only candidate recording IDs are checked. No local lyric files are uploaded or modified. ytm-rs can stay closed. A separate release with matching metadata may be offered for your approval if the exact one lacks lyrics.
+- **BiniLyrics** uses title, artist and duration at lrc.red, followed by the matching ISRC. **KuGou** and **NetEase** use title and performer followed by provider IDs. **QQ Music** uses the Better Lyrics gateway with title, performer, album and duration. If the gateway restricts access, other enabled providers can still supply lyrics.
+- **Timed from the original** searches LRCLIB for the original recording of a sped-up or slowed version and scales timestamps to fit. These timings are approximate. Scarrlett no longer reads ytm-rs files.
 
 The first usable result appears while other enabled sources finish. Higher-priority enabled matches can replace it. Exact matches take precedence over approximate recordings. **Source** and **Find lyrics** save your chosen lyrics for that video ID in `~/Library/Application Support/Scarrlett/Matches`. **Use automatic** clears the choice. You can also refresh automatic results. Alternate recordings are marked as approximate. Use the timing stepper for small adjustments.
 

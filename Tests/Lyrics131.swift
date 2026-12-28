@@ -13,35 +13,14 @@ import SwiftUI
     let song=SongInfo(title:"Synthetic",artist:"Fixture",album:"Test",duration:30)
     var order=LyricOrder()
     precondition(order.ordered.count==18 && order.active.count==15)
-    for version in [1,2] {
-      for source in LyricSource.allCases {
-        let text="""
-        {"version":\(version),"video_id":"\(id)","set":{"sources":[{"provider":"\(source.rawValue)","language":"ja","unison":{"video_id":"\(id)","submitter":["Test","test"]},"lines":[{"start":1000,"dur":2000,"text":"猫","romanization":"neko","translations":[["en","cat"],["ms","kucing"]],"timed_roman":[{"start":1000,"dur":900,"text":"ne"},{"start":1900,"dur":1100,"text":"ko"}]}]}]}}
-        """
-        let gzip=Process(),input=Pipe(),output=Pipe()
-        gzip.executableURL=URL(fileURLWithPath:"/usr/bin/gzip")
-        gzip.arguments=["-c"];gzip.standardInput=input;gzip.standardOutput=output
-        try gzip.run()
-        input.fileHandleForWriting.write(Data(text.utf8));input.fileHandleForWriting.closeFile()
-        let data=output.fileHandleForReading.readDataToEndOfFile()
-        gzip.waitUntilExit()
-        try data.write(to:root.appending(path:id+"-0.json.gz"))
-        order.disabled=[]
-        let result=LocalLyrics.read(id:id,song:song,folder:root,order:order)
-        precondition(LyricSource.identify(result)==source)
-        if source == .BinimumRich {
-          var opts=LyricPreferences()
-          opts.target="ms";opts.fallback="ja"
-          precondition(opts.destination(for:"ms")=="ja")
-          let rows=await CompanionTranslation.resolve(result.lines,options:opts,style:LyricStyle()).0
-          let line=rows[0].displayed(only:true,style:LyricStyle())
-          precondition(line.words=="neko" && line.cues.count==2 && line.translation=="kucing")
-        }
-        order.disabled=[source.rawValue]
-        precondition(LocalLyrics.read(id:id,song:song,folder:root,order:order).empty)
-      }
+    for source in LyricSource.allCases {
+      var sheet=LyricSheet(plain:"Fixture",credit:source.title,sourceVariant:source.rawValue)
+      sheet.sourceVariant=source.rawValue
+      order.disabled=[]
+      precondition(order.rank(sheet)>0)
+      order.disabled.insert(source.rawValue)
+      precondition(order.rank(sheet)<0)
     }
-    print("PASS both cache versions × 18 sources, switches, language and romanized timing")
     let depot=LyricDepot(directory:root){key,_,_ in
       if key=="music" {return .init(plain:"A",credit:"YouTube Music")}
       return .init(lines:[Line(time:1,words:"B")],credit:"LRCLIB")

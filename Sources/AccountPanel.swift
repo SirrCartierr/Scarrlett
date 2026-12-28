@@ -476,7 +476,6 @@ struct AccountPanel: View {
     case .online: settingSwitch(item, $player.online)
     case .unison: settingSwitch(item, $player.unison).disabled(!p.online)
     case .better: settingSwitch(item, $player.betterLyrics).disabled(!p.online)
-    case .local: settingSwitch(item, $player.localLyrics)
     case .timing:
       if p.info != nil {
         Stepper(
@@ -741,7 +740,7 @@ enum SettingsPage: String, CaseIterable {
     case .mini: [.mini, .size, .allSpaces, .nextLyric, .floating]
     case .playback: [.time, .auto, .gapless, .fade]
     case .sound: [.sound, .quality, .normalize, .eqDisabled, .eq]
-    case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .local, .providers]
+    case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .providers]
     }
   }
 }
@@ -787,7 +786,6 @@ enum SettingItem: String, CaseIterable {
   case online = "Online lyric lookup"
   case unison = "Also search Unison"
   case better = "Better Lyrics"
-  case local = "Local ytm-rs lyrics"
   case timing = "Timing"
   var page: SettingsPage { SettingsPage.allCases.first { $0.items.contains(self) }! }
   var detail: String {
@@ -801,10 +799,9 @@ enum SettingItem: String, CaseIterable {
       "Uses sampled local track levels and peak headroom. Streaming volume is unchanged."
     case .language: "Applies to navigation and common controls. Some text remains in English."
     case .online:
-      "YouTube Music, LRCLIB and enabled online services receive song details for this track and upcoming songs. Unison also receives the video ID."
+      "Enabled providers receive track metadata for this song and up to two upcoming tracks. YouTube Music and Unison use the video ID. Better Lyrics and QQ can require service authorization."
     case .time: "Switch between remaining and elapsed time in the play bar."
     case .mini: "Keep a floating player above your other windows."
-    case .local: "Read matching lyrics on this Mac without uploading files."
     case .editor: "Customize fonts, alignment and karaoke behaviour in the player."
     case .sound: "Adjust the current source’s playback volume."
     default: ""
@@ -1350,8 +1347,10 @@ struct LyricSettings:View {
     }
   }
   private func source(_ source:LyricSource,_ index:Int)->some View {
-    let local=source.provider=="local"
-    let available=local ? p.localLyrics:p.online && (source.provider != "better" || p.betterLyrics) && (source.provider != "unison" || p.unison)
+    let available=p.online && (source.provider != "better" || p.betterLyrics) && (source.provider != "unison" || p.unison)
+    let report = !order.enabled(source) ? "Off" : !available ? "Access off" :
+      p.lyricReports[source.provider] ?? (p.findingLyrics ? "Checking…" : "")
+    let detail = report.isEmpty || report==source.timing ? "" : " · "+report
     return HStack(spacing:10){
       Toggle(source.title,isOn:Binding(get:{order.enabled(source)},set:{on in
         var new=order
@@ -1360,7 +1359,7 @@ struct LyricSettings:View {
       })).labelsHidden().accessibilityLabel(source.title+" · "+source.timing)
       VStack(alignment:.leading,spacing:3){
         Text(source.title).fontWeight(.semibold)
-        Text(source.timing+(local ? " · Local cache":"")+(available ? "":(!local && p.localLyrics ? " · Cache only":" · Access off"))).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Text(source.timing+detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
       }.opacity(order.enabled(source) ? 1:0.55)
       Spacer()
       ForEach([-1,1],id:\.self){ delta in
@@ -1380,7 +1379,7 @@ struct LyricSettings:View {
     default:
       VStack(alignment:.leading,spacing:12){
         Text("Lyrics sources").font(.headline)
-        Text("Higher rows win when matches arrive. Local cache entries require matching ytm-rs files. Imported lyrics and a song’s manually selected source take priority.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        Text("Scarrlett checks enabled services directly. Higher rows win among exact matches. Imported lyrics and manual choices take priority.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         ForEach(Array(order.ordered.enumerated()),id:\.element){index,variant in
           if index>0 {Divider()}
           source(variant,index)

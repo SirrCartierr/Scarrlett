@@ -49,7 +49,7 @@ extension LyricSheet {
   static let loading = "Looking for lyrics…"
   var priority:Int {
     guard !empty else {return 0}
-    let exact=credit=="YouTube Music" || credit.hasSuffix("local ytm-rs") || credit=="Lyrics from Unison"
+    let exact=credit=="YouTube Music" || credit=="Lyrics from Unison"
     let companion=lines.contains{!$0.translation.isEmpty || !$0.pronunciation.isEmpty}
     let completeness=lines.isEmpty ? plain.count:lines.reduce(0){$0+$1.words.count}
     let sparse=completeness<40 && !exact
@@ -78,6 +78,7 @@ actor LyricDepot {
   struct Result: Sendable {
     var sheets:[LyricSheet] = []
     var failure = ""
+    var reports=[String:String]()
     var cached = false
     var refreshing = false
     var order:LyricOrder?
@@ -109,7 +110,6 @@ actor LyricDepot {
       case "music": await MusicLyrics.fetch(id)
       case "unison": await Catalog.unison(song,id:id)
       case "better": await Catalog.better(song)
-      case "local": LocalLyrics.read(id:id,song:song)
       default: await Catalog.lrclib(song)
       }
     }
@@ -154,9 +154,9 @@ actor LyricDepot {
     }
   }
 
-  func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,local:Bool=false,order:LyricOrder?=nil) -> AsyncStream<Result> {
+  func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,order:LyricOrder?=nil) -> AsyncStream<Result> {
     let preferences=order.map{"|131:"+$0.active.map(\.rawValue).joined(separator:",")} ?? ""
-    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + (local ? "|y":"") + preferences
+    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + "|direct132" + preferences
     let (stream,sink) = AsyncStream<Result>.makeStream(bufferingPolicy:.bufferingNewest(2))
     var seed=Result(order:order)
     if !force, var hit=cached(key,song:song) {
@@ -177,42 +177,56 @@ actor LyricDepot {
     active[key] = Flight(generation:generation,sinks:[token:sink],latest:seed)
     let work = Task { [provider] in
       var sources=["music"]
-      if local {sources.append("local")}
+
       if unison {sources.append("unison")}
       if !song.artist.isEmpty && !song.title.isEmpty {
         if song.duration>0 || !song.album.isEmpty {sources.append("lrclib")}
-        if better && song.duration>0 && !song.album.isEmpty {sources.append("better")}
+        if better && song.duration>0 {sources.append("better")}
+      }
+      let extra=["bini","netease","kugou","qq","retimed"]
+      if builtin,order != nil,!song.artist.isEmpty,!song.title.isEmpty,(0.1..<86400).contains(song.duration) {
+        sources.append(contentsOf:extra.filter{ $0 != "retimed" || DirectLyrics.original(song) != nil })
       }
       if let order {
-        sources.removeAll { source in
-          source != "local" && !order.active.contains(where:{$0.provider==source})
-        }
+        sources.removeAll { source in !order.active.contains(where:{$0.provider==source}) }
       }
-      let useCache=builtin
-      await withTaskGroup(of:LyricSheet.self) { group in
+      await withTaskGroup(of:(String,LyricSheet).self) { group in
         for source in sources {
           group.addTask {
-            if useCache && source=="local" {return LocalLyrics.read(id:id,song:song,order:order)}
+            if extra.contains(source),let order {
+              return (source,await DirectLyrics.load(source,song:song,order:order))
+            }
             var sheet = await provider(source,song,id)
             if sheet.status == "Lyrics service unavailable", !Task.isCancelled {
               try? await Task.sleep(for:.milliseconds(600))
               if !Task.isCancelled { sheet = await provider(source,song,id) }
             }
-            return sheet
+            return (source,sheet)
           }
         }
-        var result = seed, transient = false, instrumental = false
+        var result = seed, restricted = false, transient = false, instrumental = false
         result.order=order
         var refreshed=Set<String>()
-        for await raw in group {
+        for await (source,raw) in group {
           var sheet=raw
           if let order, sheet.credit=="LRCLIB", !sheet.plain.isEmpty, !sheet.lines.isEmpty,
              let plain=order.active.firstIndex(of:.LrclibPlain),
              plain < (order.active.firstIndex(of:.LrclibSynced) ?? Int.max) {
             sheet.lines=[]
           }
+          let variant=LyricSource.identify(sheet)
+          if sheet.status=="Access restricted" {
+            result.reports[source]="Access restricted"
+          } else if !sheet.valid(for:song) {
+            result.reports[source]=sheet.status=="Lyrics service unavailable" ? "Service unavailable":"No match"
+          } else if let variant,order?.enabled(variant)==false {
+            result.reports[source]="Format disabled"
+          } else {
+            result.reports[source]=variant?.timing ?? sheet.timingLabel
+          }
           guard !Task.isCancelled, active[key]?.generation == generation else { return }
           if sheet.status == "Instrumental" { instrumental = true }
+          if sheet.status == "Access restricted" { restricted = true }
           if sheet.status == "Lyrics service unavailable" { transient = true }
           guard (order?.rank(sheet) ?? 0)>=0,sheet.valid(for:song) else { continue }
           if let i=result.sheets.firstIndex(where:{$0.credit==sheet.credit}) {
@@ -227,13 +241,13 @@ actor LyricDepot {
         }
         guard !Task.isCancelled, active[key]?.generation == generation,let flight = active.removeValue(forKey:key) else { return }
         if result.sheets.isEmpty {
-          result.failure = instrumental ? "Instrumental" : transient ? LyricSheet.temporary : LyricSheet.missing
+          result.failure = instrumental ? "Instrumental" : transient ? LyricSheet.temporary : restricted ? "Access restricted" : LyricSheet.missing
         }
         result.refreshing=false
         // A failed refresh must never extend a stale disk entry or suppress a retry.
         // An unrelated lower-ranked response cannot renew the original
         // timestamp of a cached winner that the provider did not confirm.
-        if !result.cached && (!transient || result.best.quality>=2) {
+        if !result.cached && (!restricted || !result.sheets.isEmpty) && (!transient || result.best.quality>=2) {
           save(result,key:key)
         }
         for s in flight.sinks.values { s.yield(result);s.finish() }

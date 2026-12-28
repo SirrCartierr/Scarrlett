@@ -300,15 +300,8 @@ struct Karaoke:View {
       } else {
         Text(p.sheet.status.isEmpty ? "Lyrics":p.sheet.status).font(.title2.bold())
       }
-      if let alternate=p.otherRelease {
-        Text("A local copy has the same title, artists, album and duration. Its edit may differ.")
-          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-        Button("Use other release",systemImage:"music.note.list") {
-          p.rememberLyrics(alternate)
-        }.buttonStyle(.glassProminent)
-      }
       if p.streaming && !p.online {
-        Text("Look up this recording on YouTube Music and share song details with LRCLIB.").foregroundStyle(.secondary)
+        Text("Look up this recording with the enabled services in Settings → Lyrics.").foregroundStyle(.secondary)
         Button("Enable online lyrics") { p.online=true }.buttonStyle(.glassProminent)
       } else if p.streaming && p.sheet.status != LyricSheet.loading {
         Button("Try again",action:p.search).buttonStyle(.glass).disabled(p.findingLyrics)

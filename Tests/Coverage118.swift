@@ -18,15 +18,13 @@ import AVFoundation
         let choice=await Catalog.better(song)
         print("Better Lyrics",choice.status,choice.quality,choice.lines.count)
         for id in ids {
-          let x=LocalLyrics.read(id:id,song:song)
-          print("Local",id,x.credit,x.lines.count,x.lines.filter{!$0.cues.isEmpty}.count)
           let u=await Catalog.unison(song,id:id)
           print("Unison by ID+fallback",id,u.status,u.quality)
         }
       }
       for id in ids {
         group.addTask {
-          for await hit in await depot.listen(song,id:id,unison:true,better:true,local:true) {
+          for await hit in await depot.listen(song,id:id,unison:true,better:true,order:LyricOrder()) {
             print("combined",id,hit.best.credit,hit.best.quality,hit.failure,hit.sheets.map{$0.credit})
           }
         }
@@ -79,7 +77,7 @@ import AVFoundation
       var final=LyricDepot.Result()
       let tick=Date()
       var latency:TimeInterval?
-      for await hit in await depot.listen(t.song,id:t.queueID,unison:true,better:true,local:true) {
+      for await hit in await depot.listen(t.song,id:t.queueID,unison:true,better:true,order:LyricOrder()) {
         final=hit
         if !hit.best.empty && latency==nil {latency=Date().timeIntervalSince(tick)}
       }

@@ -46,7 +46,7 @@ private actor Server {
     try file.write(from:buf);file.close()
     let server=try Server(Data(contentsOf:url))
     let p=Player(resolve:{try await server.resolve($0)},artwork:{_ in nil})
-    p.select("YouTube Music");p.online=false;p.localForTest();p.autoplay=false;p.control(.volume(0));p.startClock()
+    p.select("YouTube Music");p.online=false;p.autoplay=false;p.control(.volume(0));p.startClock()
     let songs=(0...20).map{n in LikedTrack(song:.init(title:"Test \(n)",artist:"Test",album:"Idle",duration:8),source:"YouTube Music",uri:String(format:"IdleTrack%02d",n),file:nil)}
     var failed=0
     func check(_ condition:Bool,_ msg:String) {
@@ -128,12 +128,5 @@ private actor Server {
     #endif
     p.stop()
     print("FAILURES",failed)
-  }
-}
-extension Player {
-  func localForTest() {
-    #if UPDATED
-    localLyrics=false
-    #endif
   }
 }

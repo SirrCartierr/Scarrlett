@@ -1,5 +1,5 @@
 import Foundation
-import zlib
+
 
 extension SongInfo {
   var primaryArtist:String {
@@ -57,7 +57,7 @@ extension SongInfo {
 extension Catalog {
   struct BetterPayload:Decodable { let ttml:String? }
   static func better(_ song:SongInfo) async ->LyricSheet {
-    guard !song.title.isEmpty,!song.artist.isEmpty,!song.album.isEmpty,
+    guard !song.title.isEmpty,!song.artist.isEmpty,
           song.duration>0,song.duration<86400 else { return .init() }
     do {
       let query=["s":song.title,"a":song.artist,"al":song.album,"d":String(Int(song.duration.rounded()))]
@@ -65,8 +65,9 @@ extension Catalog {
             !text.isEmpty else { return .init() }
       let lines=TimedXML.parse(text)
       guard !lines.isEmpty else { return .init() }
-      return .init(lines:lines,credit:"Better Lyrics",sourceURL:URL(string:"https://better-lyrics.boidu.dev"))
-    } catch HTTPError.code(401),HTTPError.code(403),HTTPError.code(422) {
+      return .init(lines:lines,credit:"Better Lyrics",sourceURL:URL(string:"https://betterlyrics.org"))
+    } catch HTTPError.code(401),HTTPError.code(403) {return .init(status:"Access restricted")}
+      catch HTTPError.code(422) {
       return .init(status:"Better Lyrics cache miss")
     } catch { return .init(status:"Lyrics service unavailable") }
   }
@@ -91,91 +92,188 @@ extension Catalog {
   }
 }
 
-// Read only the file named by the current public recording ID. No enumeration,
-// application accounts, proxy tokens, or dependencies on a running ytm-rs.
-enum LocalLyrics {
-  static let root=URL.applicationSupportDirectory.appending(path:"ytm-rs/lyrics_cache")
-  private struct File:Decodable {
-    let version:Int,video_id:String,set:Collection
-    struct Collection:Decodable { let sources:[Source] }
-    struct Source:Decodable { let provider:String,lines:[Row];let language:String?;let unison:Credit? }
-    struct Credit:Decodable {let video_id:String;let submitter:[String]?}
-    struct Row:Decodable {
-      let start:Double,dur:Double,text:String
-      let parts:[Part]?
-      let timed_roman:[Part]?
-      let translations:[[String]]?
-      let romanization:String?
-      let instrumental:Bool?
-    }
-    struct Part:Decodable {let start:Double,dur:Double,text:String}
+// Metadata-only lyric adapters. Each returns its own provenance and timing.
+enum DirectLyrics {
+  struct BiniResults:Decodable {
+    struct Hit:Decodable {let title,artist,isrc:String;let duration:Double?;let album:String?}
+    let hits:[Hit]
   }
-  private static func expand(_ bytes:Data)->Data? {
-    guard !bytes.isEmpty,bytes.count<=1_000_000 else {return nil}
-    var z=z_stream()
-    guard inflateInit2_(&z,31,ZLIB_VERSION,Int32(MemoryLayout<z_stream>.size))==Z_OK else {return nil}
-    defer {inflateEnd(&z)}
-    return bytes.withUnsafeBytes { input -> Data? in
-      z.next_in=UnsafeMutablePointer(mutating:input.bindMemory(to:Bytef.self).baseAddress)
-      z.avail_in=uInt(input.count)
-      var raw=Data(count:4_000_000)
-      let status=raw.withUnsafeMutableBytes { output ->Int32 in
-        z.next_out=output.bindMemory(to:Bytef.self).baseAddress
-        z.avail_out=uInt(output.count)
-        return inflate(&z,Z_FINISH)
+  struct Document:Decodable {let source:String?;let title,artist,album:String?;let duration:Double?}
+  static func bini(_ song:SongInfo) async throws -> LyricSheet {
+    let fields=["track":song.bareTitle,"artist":song.primaryArtist,"duration":String(Int(song.duration.rounded()))]
+    guard let matches=try await Catalog.get(BiniResults.self,"https://lrc.red/match.json",fields) else{return .init()}
+    for hit in matches.hits.prefix(6) {
+      guard hit.isrc.wholeMatch(of:/[a-zA-Z0-9]{12}/) != nil,
+            song.recordingScore(.init(title:hit.title,artist:hit.artist,album:hit.album ?? "",duration:hit.duration ?? 0)) != nil else {continue}
+      guard let doc=try await Catalog.get(Document.self,"https://lrc.red/s/"+hit.isrc+".song.json",[:]),
+            let xml=doc.source,
+            song.recordingScore(.init(title:doc.title ?? hit.title,artist:doc.artist ?? hit.artist,album:doc.album ?? "",duration:doc.duration ?? 0)) != nil else {continue}
+      var result=LyricSheet(lines:TimedXML.parse(xml),credit:"BiniLyrics",sourceURL:URL(string:"https://lrc.red"))
+      result.sourceVariant=(result.quality==3 ? LyricSource.BinimumRich:.BinimumSynced).rawValue
+      if result.valid(for:song) {return result}
+      break
+    }
+    return .init()
+  }
+
+  struct KugouResults:Decodable {
+    struct Hit:Decodable {let id,song,singer,accesskey:String;let duration:Double}
+    let candidates:[Hit]?
+  }
+  struct Download:Decodable {let content:String?;let fmt:String?}
+  static func kugou(_ song:SongInfo) async throws ->LyricSheet {
+    let root="https://krcs.kugou.com/"
+    let fields=["keyword":song.primaryArtist+" - "+song.bareTitle,"client":"mobi","ver":"1","man":"yes"]
+    let matches=try await Catalog.get(KugouResults.self,root+"search",fields)
+    let scored=(matches?.candidates ?? []).compactMap { hit -> (Double,KugouResults.Hit)? in
+      guard let score=song.recordingScore(.init(title:hit.song,artist:hit.singer,album:"",duration:hit.duration/1000)) else{return nil}
+      return (score,hit)
+    }
+    guard let hit=scored.max(by:{$0.0<$1.0})?.1 else{return .init()}
+    let params=["ver":"1","client":"pc","id":hit.id,"accesskey":hit.accesskey,"fmt":"lrc"]
+    guard let file=try await Catalog.get(Download.self,root+"download",params),file.fmt=="lrc",
+          let content=file.content,let bytes=Data(base64Encoded:content,options:.ignoreUnknownCharacters),
+          let text=String(data:bytes,encoding:.utf8) else{return .init()}
+    return .init(lines:Line.parse(text),credit:"KuGou (Legato)",sourceVariant:LyricSource.LegatoSynced.rawValue)
+  }
+
+  struct QQ:Decodable {let lyrics:String?}
+  static func qq(_ song:SongInfo) async throws ->LyricSheet {
+    let fields=["s":song.bareTitle,"a":song.primaryArtist,"al":song.album,"d":String(Int(song.duration.rounded()))]
+    guard let xml=try await Catalog.get(QQ.self,"https://api.betterlyrics.org/qq/getLyrics",fields)?.lyrics else{return .init()}
+    return .init(lines:timed(xml,qq:true),credit:"QQ Music (Portato)",sourceVariant:LyricSource.PortatoRich.rawValue)
+  }
+
+  // QRC places each cue after the word. YRC puts it before the word.
+  static func timed(_ input:String,qq:Bool)->[Line] {
+    guard input.utf8.count<2_000_000 else{return []}
+    let text=input.replacingOccurrences(of:"&amp;",with:"&").replacingOccurrences(of:"&quot;",with:"\"").replacingOccurrences(of:"&apos;",with:"'")
+    let headers=text.matches(of:/\[([0-9]{1,9}),([0-9]{1,9})\]/)
+    guard headers.count<5000 else{return []}
+    var result=[Line]()
+    for (i,header) in headers.enumerated() {
+      let start=Double(header.1)!/1000, duration=Double(header.2)!/1000
+      let end=i+1<headers.count ? headers[i+1].range.lowerBound:text.endIndex
+      let row=text[header.range.upperBound..<end]
+      let marks=row.matches(of:/\(([0-9]{1,9}),([0-9]{1,9})(?:,[0-9]+)?\)/)
+      var cues=[Line.Word]()
+      for (j,mark) in marks.enumerated() {
+        let left=qq ? (j==0 ? row.startIndex:marks[j-1].range.upperBound):mark.range.upperBound
+        let right=qq ? mark.range.lowerBound:(j+1<marks.count ? marks[j+1].range.lowerBound:row.endIndex)
+        let word=String(row[left..<right]).trimmingCharacters(in:.newlines)
+        let t=Double(mark.1)!/1000, d=Double(mark.2)!/1000
+        guard !word.isEmpty,t>=start-0.5,t<=start+duration+0.5,d<=duration+0.5 else{continue}
+        cues.append(.init(time:t,text:word,end:t+d))
       }
-      guard status==Z_STREAM_END else {return nil}
-      raw.count=Int(z.total_out)
-      return raw
+      let line=Line(time:start,words:cues.map(\.text).joined(),syllables:cues,finish:start+duration)
+      if !line.cues.isEmpty {result.append(line)}
     }
+    return result
   }
-  static func read(id:String,song:SongInfo,folder:URL=root,order:LyricOrder?=nil)->LyricSheet {
-    guard id.wholeMatch(of:/[a-zA-Z0-9_-]{11}/) != nil else {return .init()}
+
+  struct NetResults:Decodable {
+    struct Artist:Decodable {let name:String}
+    struct Song:Decodable {let id:Int64;let name:String;let ar:[Artist];let dt:Double}
+    struct Hits:Decodable {let songs:[Song]?}
+    let result:Hits?
+  }
+  struct NetText:Decodable {
+    struct Part:Decodable {let lyric:String?}
+    let lrc,yrc,tlyric,romalrc:Part?
+  }
+  static func netease(_ song:SongInfo,order:LyricOrder) async throws -> LyricSheet {
+    let fields=["s":song.bareTitle+" "+song.primaryArtist,"type":"1","limit":"10"]
+    let matches=try await Catalog.get(NetResults.self,"https://music.163.com/api/cloudsearch/pc",fields)
+    let scored=(matches?.result?.songs ?? []).compactMap { hit -> (Double,Int64)? in
+      let candidate=SongInfo(title:hit.name,artist:hit.ar.map(\.name).joined(separator:", "),album:"",duration:hit.dt/1000)
+      guard let score=song.recordingScore(candidate) else{return nil}
+      return (score,hit.id)
+    }
     var best=LyricSheet()
-    for suffix in ["0","1"] {
-      let file=folder.appending(component:"\(id)-\(suffix).json.gz")
-      guard let meta=try? file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]),
-            meta.isRegularFile==true,meta.isSymbolicLink != true,(meta.fileSize ?? Int.max)<1_000_000,
-            let packed=try? Data(contentsOf:file),let data=expand(packed),
-            let decoded=try? JSONDecoder().decode(File.self,from:data),
-            [1,2].contains(decoded.version),decoded.video_id==id else {continue}
-      for source in decoded.set.sources.prefix(32) where !source.lines.isEmpty {
-        if source.provider.hasPrefix("Unison"),source.unison?.video_id != id {continue}
-        let credit=source.provider.hasPrefix("Binimum") ? "BiniLyrics" :
-          source.provider.hasPrefix("BLyrics") ? "Better Lyrics":String(source.provider.prefix(38))
-        let timed=LyricSource(rawValue:source.provider).map{!$0.rawValue.hasSuffix("Plain")} ?? source.lines.contains{$0.start>0}
-        let lines=source.lines.map { row in
-          func cue(_ part:File.Part)->Line.Word? {
-            guard !part.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
-                  part.start>=0,part.dur>=0 else {return nil}
-            return .init(time:part.start/1000,text:part.text,end:(part.start+part.dur)/1000)
-          }
-          let parts=(row.parts ?? []).compactMap(cue)
-          let translations=(row.translations ?? []).filter{$0.count==2}
-          let translation=(translations.first{$0[0]=="en"} ?? translations.first)?.last ?? ""
-          return Line(time:row.start/1000,words:row.instrumental==true ? "":row.text,
-                      translation:translation,syllables:parts,pronunciation:row.romanization ?? "",
-                      language:source.language ?? "",finish:(row.start+row.dur)/1000,translations:Dictionary(translations.map{(LyricLanguage.normalize($0[0]),$0[1])},uniquingKeysWith:{a,_ in a}),romanCues:row.timed_roman?.compactMap(cue))
-        }
-        var s=LyricSheet(lines:timed ? lines:[],plain:timed ? "":lines.map(\.words).joined(separator:"\n"),
-                         credit:credit+" · local ytm-rs")
-        if !timed {s.plainRows=lines}
-        if let credit=source.unison,credit.video_id==id {
-          let base=URL(string:"https://unison.betterlyrics.org")!
-          s.sourceURL=base.appending(path:"song").appending(component:id)
-          if let pair=credit.submitter,pair.count==2 {
-            s.author=String(pair[0].prefix(100))
-            s.authorURL=base.appending(path:"curator").appending(component:pair[1])
-          }
-        }
-        if let variant=LyricSource(rawValue:source.provider) {
-          s.sourceVariant=variant.rawValue
-          s.credit=variant.title+" · local ytm-rs"
-        }
-        if s.valid(for:song) && (order?.rank(s) ?? s.priority) > (order?.rank(best) ?? best.priority) {best=s}
-      }
+    for (_,id) in scored.sorted(by:{$0.0>$1.0}).prefix(3) {
+      try Task.checkCancellation()
+      let params=["id":String(id),"lv":"-1","tv":"-1","rv":"-1","yv":"-1"]
+      guard let text=try await Catalog.get(NetText.self,"https://music.163.com/api/song/lyric/v1",params) else{continue}
+      let candidate=netSheet(text,order:order)
+      if candidate.valid(for:song), order.rank(candidate)>order.rank(best) {best=candidate}
+      if best.sourceVariant==order.active.first(where:{$0.provider=="netease"})?.rawValue {break}
     }
     return best
+  }
+  static func netSheet(_ text:NetText,order:LyricOrder)->LyricSheet {
+    let original=text.lrc?.lyric ?? ""
+    let roman=Line.parse(text.romalrc?.lyric ?? ""), translations=Line.parse(text.tlyric?.lyric ?? "")
+    for variant in order.active where variant.provider=="netease" {
+      var result=LyricSheet(credit:variant.title,sourceVariant:variant.rawValue)
+      switch variant {
+      case .NeteaseWord:result.lines=timed(text.yrc?.lyric ?? "",qq:false)
+      case .NeteaseSynced:result.lines=Line.parse(original)
+      default:
+        let rows=Line.parse(original)
+        result.plain=rows.isEmpty ? original:rows.map(\.words).joined(separator:"\n")
+      }
+      guard !result.empty,variant != .NeteaseWord || result.quality==3 else{continue}
+      for i in result.lines.indices {
+        let time=result.lines[i].time
+        if let tr=translations.first(where:{abs($0.time-time)<0.12}) {
+          result.lines[i].translation=tr.words
+          result.lines[i].translations=["zh":tr.words]
+        }
+        result.lines[i].pronunciation=roman.first(where:{abs($0.time-time)<0.12})?.words ?? ""
+      }
+      return result
+    }
+    return .init()
+  }
+
+  static func original(_ song:SongInfo)->SongInfo? {
+    guard let marker=song.bareTitle.firstMatch(of:/(?i)\s*(?:[-–—]|\(|\[)\s*(sped[ -]?up|slowed(?: down)?)(?:\s*(?:version|\+\s*reverb))?\s*[\])]?$/) else{return nil}
+    var cleaned=song
+    cleaned.title=String(song.bareTitle[..<marker.range.lowerBound]).trimmingCharacters(in:.whitespaces)
+    return cleaned.title.isEmpty ? nil:cleaned
+  }
+  static func retimed(_ song:SongInfo,rows:[Recording])->LyricSheet {
+    guard let base=original(song) else{return .init()}
+    let faster=song.title.lowercased().contains("sped")
+    let hits=rows.compactMap { record -> (Double,Recording)? in
+      guard let duration=record.duration,duration>0,record.syncedLyrics != nil else{return nil}
+      let ratio=song.duration/duration
+      guard (faster ? 0.7...0.98:1.02...1.45).contains(ratio) else{return nil}
+      var expected=base
+      expected.duration=duration
+      guard let score=record.score(for:expected) else{return nil}
+      return (score,record)
+    }
+    guard let hit=hits.max(by:{$0.0<$1.0})?.1,let duration=hit.duration else{return .init()}
+    let factor=song.duration/duration
+    var result=hit.sheet
+    result.credit="Timed from the original · LRCLIB"
+    result.approximate=true
+    result.sourceVariant=LyricSource.OriginalRetimed.rawValue
+    result.lines=result.lines.map { original in
+      var line=original
+      line.time *= factor
+      line.finish=original.finish.map{$0*factor}
+      line.syllables=original.syllables.map{.init(time:$0.time*factor,text:$0.text,end:$0.end.map{$0*factor})}
+      return line
+    }
+    return result
+  }
+
+  static func load(_ source:String,song:SongInfo,order:LyricOrder) async ->LyricSheet {
+    do {
+      switch source {
+      case "bini":return try await bini(song)
+      case "qq":return try await qq(song)
+      case "kugou":return try await kugou(song)
+      case "netease":return try await netease(song,order:order)
+      case "retimed":
+        guard let base=original(song) else{return .init()}
+        return retimed(song,rows:try await Catalog.search(base.title,base.primaryArtist))
+      default:return .init()
+      }
+    } catch Catalog.HTTPError.code(401), Catalog.HTTPError.code(403) {return .init(status:"Access restricted")}
+      catch {return .init(status:"Lyrics service unavailable")}
   }
 }
 
@@ -220,7 +318,11 @@ enum LyricSource:String,CaseIterable,Sendable {
     case .UnisonRich,.UnisonWord,.UnisonSynced,.UnisonPlain: "unison"
     case .LrclibSynced,.LrclibPlain: "lrclib"
     case .YoutubeSynced,.YoutubePlain: "music"
-    default: "local"
+    case .BinimumRich,.BinimumSynced:"bini"
+    case .PortatoRich:"qq"
+    case .LegatoSynced:"kugou"
+    case .NeteaseWord,.NeteaseSynced,.NeteasePlain:"netease"
+    case .OriginalRetimed:"retimed"
     }
   }
   var title:String {
