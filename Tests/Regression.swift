@@ -32,6 +32,18 @@ actor Attempts {
     b.commit()
     precondition(StyleBook(storage).value==original)
     print("Style storage, migration, language preferences, duplicate, rename, delete and rollback passed")
+    let onset=LyricShape("River",cues:[.init(range:NSRange(location:0,length:5),start:1,stop:2)],width:240,size:40,style:b.style)
+    func renderedAlpha(_ time:Double)->Int {
+      let ctx=CGContext(data:nil,width:320,height:160,bitsPerComponent:8,bytesPerRow:1280,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+      ctx.translateBy(x:20,y:40)
+      onset.sing(ctx,at:time,quiet:.init(),bright:.init(),lift:0,litOnly:false)
+      let bytes=ctx.data!.assumingMemoryBound(to:UInt8.self)
+      return stride(from:3,to:1280*160,by:4).reduce(0){$0+Int(bytes[$1])}
+    }
+    let levels=[0.999,1,1.25,1.75,2].map(renderedAlpha)
+    precondition(zip(levels,levels.dropFirst()).allSatisfy{$0<$1})
+    precondition(renderedAlpha(0.999)==levels[0])
+    print("PASS rendered cue onset, progression and backward seek",levels)
     let scripts=["日本語の長い行を折り返して表示するテストです","مرحبا Hello 123 بالعالم","สวัสดีตอนเช้า","사랑하는 사람","清晨的太阳","Selamat pagi","Pagi yang indah","Canción café e\u{301}"]
     let rows=LyricLanguage.prepare(scripts.map{Line(time:0,words:$0)})
     precondition(!rows[0].pronunciation.isEmpty && rows[1].language=="ar" && rows[2].language=="th" && rows[3].language=="ko")

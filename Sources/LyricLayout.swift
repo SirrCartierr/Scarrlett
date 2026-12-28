@@ -126,6 +126,7 @@ struct LyricShape: @unchecked Sendable {
     // Leave room for the sweep even if Active and Sung have the same RGB.
     let base=quiet.ink.copy(alpha:litOnly ? 0:quiet.opacity*0.66)!
     let lit=bright.ink.copy(alpha:bright.opacity)!
+    let onset=bright.ink.copy(alpha:bright.opacity*0.84)!
     let bounds=CGRect(x:-16,y:-16,width:width+32,height:height+32)
     let current=cues.firstIndex { $0.start<t && ($0.stop ?? $0.start)>t }
     let rise:CGFloat=current.map{ CGFloat(sin(Double.pi*cues[$0].fraction(t)))*lift } ?? 0
@@ -140,8 +141,12 @@ struct LyricShape: @unchecked Sendable {
       cg.setFillColor(base);cg.fill(bounds)
       for f in fragments {
         let cue=cues[f.cue],fraction=cue.fraction(t)
-        let progress=fraction*fraction*(3-2*fraction)
-        let amount=progress*f.total-f.start
+        // Tint the whole cue on its first frame. The sweep itself follows
+        // media time linearly, including pauses, slow syllables and seeks.
+        let singing=t>=cue.start && fraction<1
+        let remainder=singing ? onset:base
+        if singing {cg.setFillColor(onset);cg.fill(f.rect)}
+        let amount=fraction*f.total-f.start
         guard amount>0,f.rect.width>0 else { continue }
         if amount>=f.rect.width-0.001 {
           cg.setFillColor(lit);cg.fill(f.rect)
@@ -150,7 +155,7 @@ struct LyricShape: @unchecked Sendable {
           let edge=f.rtl ? f.rect.maxX-amount:f.rect.minX+amount
           let d=(f.rtl ? -1.0:1.0)*feather/2
           cg.saveGState();cg.clip(to:f.rect)
-          if let ramp=CGGradient(colorsSpace:CGColorSpace(name:CGColorSpace.sRGB),colors:[lit,base] as CFArray,locations:nil) {
+          if let ramp=CGGradient(colorsSpace:CGColorSpace(name:CGColorSpace.sRGB),colors:[lit,remainder] as CFArray,locations:nil) {
             cg.drawLinearGradient(ramp,start:CGPoint(x:edge-d,y:0),end:CGPoint(x:edge+d,y:0),options:[.drawsBeforeStartLocation,.drawsAfterEndLocation])
           }
           cg.restoreGState()

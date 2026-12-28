@@ -212,7 +212,7 @@ private struct VerseButton:View {
     .opacity(bright ? 1:inactive*(abs(distance) <= 1 ? 1:0.73))
     .scaleEffect(bright || !effects ? 1:1-s.scale*(s.highlight=="Quiet" ? 0.5:1))
     .blur(radius:bright || !effects ? 0:s.blur)
-    .animation(effects && s.fade>0 ? .easeOut(duration:min(s.fade,max(0.05,(end-verse.line.time)*0.7))):nil,value:distance)
+    .animation(effects && s.fade>0 && !(active && s.highlight=="Timed" && !verse.original.fragments.isEmpty) ? .easeOut(duration:min(s.fade,max(0.05,(end-verse.line.time)*0.7))):nil,value:distance)
   }
 }
 
