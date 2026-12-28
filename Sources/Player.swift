@@ -87,6 +87,56 @@ import UniformTypeIdentifiers
   private var failedEnd: NSObjectProtocol?
   private var lastAdvance = ContinuousClock.now
   private var resolvedDuration = 0.0
+  private var restartedForSilence=false
+  private var lastRenderedFrames=0
+  private var lastRenderedPosition=0.0
+  private var observedSeek=0
+  private var bypassTap=false
+
+  // AVPlayer can keep advancing while a failed audio path delivers zeros.
+  // Inspect decoded samples before volume or EQ, never the user's mute state.
+  private func repairSilentStream(at seconds:Double)->Bool {
+    guard let processor, !bypassTap, !seeking else{return false}
+    let frames=processor.frames.load(ordering:.relaxed)
+    if observedSeek != seekNumber || frames != lastRenderedFrames {
+      observedSeek=seekNumber
+      lastRenderedFrames=frames
+      lastRenderedPosition=seconds
+    }
+    let silence=processor.zeroSeconds.load(ordering:.relaxed)
+    let stopped=frames>0 && seconds-lastRenderedPosition>3
+    guard stopped || processor.sourceError.load(ordering:.relaxed) || silence>=3,
+          seconds>1, duration<=0 || seconds<duration-4 else{return false}
+    let rewind=stopped ? seconds-lastRenderedPosition:Double(silence)
+    if restartedForSilence {
+      // Switch away from the range decoder if an alternate rendition
+      // also drops out. Do not repeat the rewind on a natural quiet section.
+      if playlist != nil {
+        disconnect()
+        alternativesForPlayback=[]
+        status="Reconnecting…"
+        startAvailableStream()
+        return true
+      }
+      bypassTap=true
+      stream?.currentItem?.audioMix=nil
+      self.processor=nil
+      mark("audio bypass")
+      return false
+    }
+    restartedForSilence=true
+    time=max(0,seconds-min(4,rewind))
+    mark("silent stream recovery")
+    if !alternativesForPlayback.isEmpty || playlist != nil {
+      disconnect()
+      status="Reconnecting…"
+      startAvailableStream()
+    } else {
+      bypassTap=true
+      renew("silent audio")
+    }
+    return true
+  }
   private(set) var seekNumber = 0
   private var seeking = false
   var connecting: Bool { streaming && (wantsPlayback || waitingForRadio) && !playing }
@@ -359,8 +409,8 @@ import UniformTypeIdentifiers
   private var localVolume = 70
   let streamSound=StreamSound()
   var processor:StreamProcessor?
-  private func processStream(_ item:AVPlayerItem)->StreamProcessor {
-    let processor=StreamProcessor(streamSound)
+  private func processStream(_ item:AVPlayerItem,recovering:Bool=false)->StreamProcessor {
+    let processor=StreamProcessor(streamSound,recovering:recovering)
     Task { [weak item] in
       if let item {await processor.attach(item)}
     }
@@ -794,28 +844,34 @@ import UniformTypeIdentifiers
            bufferAhead(stream) >= min(2.0,max(0.25,duration*0.5)) {
           immediateRequested=true;stream.playImmediately(atRate:1)
         }
-        if let item = stream.currentItem, !counted || resolvedDuration <= 0 {
-          let measured = item.duration.seconds
-          // HE-AAC can report a temporary double duration before its
-          // sample rate is known. Retain the stream duration in this case.
-          if measured.isFinite && measured > 0 && measured != resolvedDuration,
-             resolvedDuration <= 0 || abs(measured-resolvedDuration)<1 || ranges == nil {
-            let unknown=resolvedDuration <= 0
-            resolvedDuration = measured
-            if unknown { refineDuration() }
+        // A stream's estimated runtime is never evidence of end-of-media.
+        // Prefer the container once ready, retaining the catalogue length
+        // for HE-AAC streams temporarily reporting twice their actual length.
+        if let item=stream.currentItem,item.status == .readyToPlay {
+          let measured=item.duration.seconds
+          let expected=info?.duration ?? 0
+          let doubled=expected>0 && abs(measured-2*expected)<2 && ranges != nil
+          // Some tapped AAC items run a silent second copy of their timeline.
+          // Require corroboration from the catalogue AND the stream duration.
+          let confirmed=expected>0 && resolvedDuration>0 && abs(resolvedDuration-expected)<1.5
+          let end=confirmed && (doubled || !measured.isFinite || measured<=0)
+            ? max(expected,resolvedDuration) : measured
+          if measured.isFinite && measured>0 && !doubled && measured != resolvedDuration {
+            let unknown=resolvedDuration<=0
+            resolvedDuration=measured
+            if unknown {refineDuration()}
           }
-        }
-        // A byte-range item can advance beyond its advertised end without
-        // AVFoundation posting a notification, particularly after a long seek.
-        if !seeking && resolvedDuration > 0 && seconds.isFinite && seconds >= resolvedDuration && (prepared?.item == nil || seconds > resolvedDuration+0.15) {
-          finishStream()
-          return
+          if !seeking, seconds.isFinite, end.isFinite, end>0,seconds>end+0.25 {
+            finishStream()
+            return
+          }
         }
         if seeking {
           if lastAdvance.duration(to:.now) > .seconds(7) {recover(StreamIssue.stalled)}
           return
         }
         if stream.timeControlStatus == .playing && seconds.isFinite && seconds > 0 && seconds != time {
+          if repairSilentStream(at:seconds) {return}
           lastAdvance = .now
           if healthySince==nil {healthySince = .now}
           if let since=healthySince,since.duration(to:.now) > .seconds(20) {renewals=0}
@@ -1115,6 +1171,7 @@ extension Player {
     failedEnd = nil
     if !keepingQueue { stream?.pause();stream?.removeAllItems() }
     processor=nil
+    lastRenderedFrames=0;lastRenderedPosition=0
     stream = nil
     ranges?.cancel()
     ranges = nil
@@ -1129,6 +1186,7 @@ extension Player {
     alternativesForPlayback = []
     playlist = nil
     resolvedDuration = 0
+    restartedForSilence=false;bypassTap=false
     renewals=0;needsRefresh=false;pausedAt=nil
     wantsPlayback = false
     status = ""
@@ -1136,7 +1194,7 @@ extension Player {
 
   private func failStream(_ issue: Error) {
     if let uri { omitted.insert(uri) }
-    let skip = wantsPlayback && failures < 3 && (nextTrack != nil || (autoplay && !loop))
+    let skip = !counted && wantsPlayback && failures < 3 && (nextTrack != nil || (autoplay && !loop))
     disconnect()
     wantsPlayback = false
     status = ""
@@ -1313,7 +1371,7 @@ extension Player {
         beginStream(item,engine:engine)
       } else {
         let item=loader.item()
-        processor=processStream(item)
+        processor=bypassTap ? nil:processStream(item,recovering:restartedForSilence)
         beginStream(item)
       }
     } else if let master = playlist {
@@ -1360,7 +1418,7 @@ extension Player {
   private func beginStream(_ item: AVPlayerItem,engine:AVQueuePlayer?=nil) {
     refineDuration()
     let version = revision
-    item.preferredForwardBufferDuration = 3
+    item.preferredForwardBufferDuration = 15
     // Prefer the actual container duration. Do not truncate a song to a
     // rounded catalogue value or to an estimated end timestamp.
     let player=engine ?? AVQueuePlayer(items:[item])
@@ -1624,6 +1682,9 @@ private struct ChannelFilter {
 final class StreamProcessor: @unchecked Sendable {
   let sound:StreamSound
   let frames=Atomic<Int>(0)
+  let sourceError=Atomic<Bool>(false)
+  let zeroSeconds=Atomic<Float>(0)
+  private var heardAudio=false
   let input=Atomic<Float>(0)
   let output=Atomic<Float>(0)
   let peak=Atomic<Float>(0)
@@ -1632,7 +1693,7 @@ final class StreamProcessor: @unchecked Sendable {
   private var rate:Float=48000,lo:Float=0,hi:Float=0
   private var average:Float=0,weight:Float=0
   private var bass:Float=1,mid:Float=1,treble:Float=1
-  init(_ sound:StreamSound){self.sound=sound}
+  init(_ sound:StreamSound,recovering:Bool=false){self.sound=sound;heardAudio=recovering}
   func prepare(_ f:AudioStreamBasicDescription) {
     channels=0
     guard f.mFormatID==kAudioFormatLinearPCM,f.mFormatFlags & kAudioFormatFlagIsFloat != 0,
@@ -1646,6 +1707,8 @@ final class StreamProcessor: @unchecked Sendable {
   func reset(){
     left=ChannelFilter();right=ChannelFilter()
     average=0;weight=0;bass=1;mid=1;treble=1
+    zeroSeconds.store(0,ordering:.relaxed)
+    sourceError.store(false,ordering:.relaxed)
   }
   func render(_ list:UnsafeMutableAudioBufferListPointer,_ n:Int) {
     guard n>0,channels>0,list.count==1 || list.count==channels else{return}
@@ -1668,6 +1731,12 @@ final class StreamProcessor: @unchecked Sendable {
     }
     energy /= Float(2*n)
     let span=Float(n)/rate
+    if energy>1e-10 {
+      heardAudio=true
+      zeroSeconds.store(0,ordering:.relaxed)
+    } else if heardAudio {
+      zeroSeconds.store(zeroSeconds.load(ordering:.relaxed)+span,ordering:.relaxed)
+    }
     if energy>0.00001 {
       let alpha=1-exp(-span/5)
       average += alpha*(energy-average)
@@ -1716,8 +1785,11 @@ final class StreamProcessor: @unchecked Sendable {
       Unmanaged<StreamProcessor>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().prepare(format.pointee)
     },unprepare:nil,process:{tap,n,_,buffers,written,flags in
       written.pointee=0
-      guard MTAudioProcessingTapGetSourceAudio(tap,n,buffers,flags,nil,written)==noErr else{return}
       let processor=Unmanaged<StreamProcessor>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+      guard MTAudioProcessingTapGetSourceAudio(tap,n,buffers,flags,nil,written)==noErr else{
+        processor.sourceError.store(true,ordering:.relaxed)
+        return
+      }
       if flags.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0 {processor.reset()}
       processor.render(UnsafeMutableAudioBufferListPointer(buffers),written.pointee)
     })

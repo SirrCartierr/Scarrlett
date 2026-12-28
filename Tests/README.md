@@ -120,3 +120,7 @@ Run `SCARRLETT_LIVE_133=1 bash Tests/ui.sh Sources Providers133 Providers133 -On
 ### Sound and streaming in 1.3.5
 
 Run `bash Tests/ui.sh Sources Sound135 Sound135 -Onone -D OFFLINE` to verify saved volume, mute, frequency response, bypass, normalization and overdrive protection. Run `bash Tests/ui.sh Sources StreamLyrics StreamLyrics -Onone -D OFFLINE` to send original AAC through the streaming resource loader and verify that the audio tap receives frames, responds to a live boost and retains lyric timing across seeks. Use Settings → Sound → Stream levels to compare live YouTube Music input with processed output.
+
+### Playback recovery in 1.3.6
+
+Run `bash Tests/ui.sh Sources FullPlayback FullPlayback -Onone -D OFFLINE`. The test streams original AAC through the queue and simulates silence after 20 seconds. It checks that a replacement with an underestimated duration plays through the final seconds and that the next item ends despite a doubled decoder timeline.

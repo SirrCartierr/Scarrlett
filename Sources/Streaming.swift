@@ -229,7 +229,7 @@ actor MusicStreams {
   private var speculative:Bool
   private var paused=false
   private var gate=[UUID:CheckedContinuation<Void,Never>]()
-  func promote() {speculative=false;unlock()}
+  func promote() {speculative=false;unlock();warm()}
   func setPaused(_ value:Bool) {paused=value;if !value {unlock()}}
   private func unlock() {
     let pending=gate.values
@@ -294,7 +294,12 @@ actor MusicStreams {
     guard !stopped else { return }
     _=fetch(0)
     if source.length>first { _=fetch(first) }
-    if source.length>first+block { _=fetch(first+((source.length-first-1)/block)*block) }
+    if source.length>first+block {
+      _=fetch(first+((source.length-first-1)/block)*block)
+      // Prepare the first block beyond the opening window before playback
+      // consumes it. Queued tracks stay bounded until promoted.
+      if !speculative && !paused { _=fetch(first+block) }
+    }
   }
   // A queued item is eligible for immediate playback only after these
   // requests actually complete. The task itself isn't buffer evidence.
