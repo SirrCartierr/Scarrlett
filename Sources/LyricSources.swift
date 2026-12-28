@@ -55,15 +55,36 @@ extension SongInfo {
 }
 
 extension Catalog {
-  struct BetterPayload:Decodable { let ttml:String? }
+  struct BetterPayload:Decodable {let ttml,lyrics:String?}
+
+  // The public service indexes releases by album. A second public lookup
+  // keeps the title, artist and runtime when album labels differ.
+  static func publicLyrics(_ song:SongInfo,qq:Bool) async throws -> [Line] {
+    let endpoint="https://api.betterlyrics.org/"+(qq ? "qq/":"")+"getLyrics"
+    var fields=["s":song.title,"a":song.artist,"al":song.album,"d":String(Int(song.duration.rounded()))]
+    var generic=fields
+    generic["al"]=nil
+    generic["s"]=song.bareTitle
+    generic["a"]=song.lead
+    if song.album.isEmpty {fields["al"]=nil}
+    var restricted=false
+    for query in fields==generic ? [fields]:[fields,generic] {
+      try Task.checkCancellation()
+      do {
+        guard let payload=try await get(BetterPayload.self,endpoint,query) else{continue}
+        let lines=qq ? DirectLyrics.timed(payload.lyrics ?? "",qq:true):TimedXML.parse(payload.ttml ?? "")
+        if !lines.isEmpty,LyricSheet(lines:lines).valid(for:song) {return lines}
+      } catch HTTPError.code(401) {restricted=true}
+        catch HTTPError.code(422) {continue}
+    }
+    if restricted {throw HTTPError.code(401)}
+    return []
+  }
   static func better(_ song:SongInfo) async ->LyricSheet {
     guard !song.title.isEmpty,!song.artist.isEmpty,
           song.duration>0,song.duration<86400 else { return .init() }
     do {
-      let query=["s":song.title,"a":song.artist,"al":song.album,"d":String(Int(song.duration.rounded()))]
-      guard let text=try await get(BetterPayload.self,"https://api.betterlyrics.org/getLyrics",query)?.ttml,
-            !text.isEmpty else { return .init() }
-      let lines=TimedXML.parse(text)
+      let lines=try await publicLyrics(song,qq:false)
       guard !lines.isEmpty else { return .init() }
       return .init(lines:lines,credit:"Better Lyrics",sourceURL:URL(string:"https://betterlyrics.org"))
     } catch HTTPError.code(401),HTTPError.code(403) {return .init(status:"Access restricted")}
@@ -137,11 +158,9 @@ enum DirectLyrics {
     return .init(lines:Line.parse(text),credit:"KuGou (Legato)",sourceVariant:LyricSource.LegatoSynced.rawValue)
   }
 
-  struct QQ:Decodable {let lyrics:String?}
   static func qq(_ song:SongInfo) async throws ->LyricSheet {
-    let fields=["s":song.bareTitle,"a":song.primaryArtist,"al":song.album,"d":String(Int(song.duration.rounded()))]
-    guard let xml=try await Catalog.get(QQ.self,"https://api.betterlyrics.org/qq/getLyrics",fields)?.lyrics else{return .init()}
-    return .init(lines:timed(xml,qq:true),credit:"QQ Music (Portato)",sourceVariant:LyricSource.PortatoRich.rawValue)
+    let lines=try await Catalog.publicLyrics(song,qq:true)
+    return .init(lines:lines,credit:"QQ Music (Portato)",sourceVariant:LyricSource.PortatoRich.rawValue)
   }
 
   // QRC places each cue after the word. YRC puts it before the word.

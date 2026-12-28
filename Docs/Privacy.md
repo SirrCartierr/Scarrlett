@@ -1,6 +1,6 @@
 # Your library and privacy
 
-Updated for 1.3.2. With online lyric lookup enabled, previously local sources may now send song details to BiniLyrics, KuGou, NetEase or the Better Lyrics QQ gateway. Review enabled sources in Settings → Lyrics. Lyric display options, source priority, language choices and timing adjustments travel with signed-in style sync. Missing-line translation uses installed macOS language models. It does not submit lyric text to Google or any other online translation service. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
+Updated for 1.3.3. Scarrlett can send a second metadata query to Better Lyrics or its QQ Music gateway and check a returned video ID with Unison. With online lyric lookup enabled, previously local sources may now send song details to BiniLyrics, KuGou, NetEase or the Better Lyrics QQ gateway. Review enabled sources in Settings → Lyrics. Lyric display options, source priority, language choices and timing adjustments travel with signed-in style sync. Missing-line translation uses installed macOS language models. It does not submit lyric text to Google or any other online translation service. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
 
 ## Listening without an account
 

@@ -206,7 +206,7 @@ enum Catalog {
       of: "+", with: "%2B")
     guard let url = parts.url else { throw URLError(.badURL) }
     var request = URLRequest(url: url, timeoutInterval: 7)
-    request.setValue("Scarrlett/1.3.2 (https://github.com/SirrCartierr/Scarrlett)", forHTTPHeaderField: "User-Agent")
+    request.setValue("Scarrlett/1.3.3 (https://github.com/SirrCartierr/Scarrlett)", forHTTPHeaderField: "User-Agent")
     let (data, response) = try await MusicNetwork.lyrics.data(for: request)
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
     if http.statusCode == 404 { return nil }
@@ -267,11 +267,15 @@ enum Catalog {
     }
     var data: Payload?
   }
+  struct UnisonSearch:Decodable {
+    struct Match:Decodable {let videoId:String;let duration:Double?}
+    let data:[Match]
+  }
   static func unison(_ song: SongInfo, id:String? = nil) async -> LyricSheet {
     let url="https://unison.betterlyrics.org/lyrics"
     var hit:Response.Payload?
     var temporary=false
-    if let id {
+    if let id,id.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil {
       do {hit=try await get(Response.self,url,["v":id])?.data}
       catch { temporary=true }
       if hit?.videoId != id {hit=nil}
@@ -286,9 +290,17 @@ enum Catalog {
     guard let payload=hit,payload.videoId.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil else {
       return .init(status:temporary ? "Lyrics service unavailable":"")
     }
-    let alternate=id != nil && payload.videoId != id
+    let alternate=payload.videoId != id
     if alternate {
-      guard let name=payload.song,let artist=payload.artist,let d=payload.duration,
+      // The detail API can omit duration. Only trust a search row for this exact video.
+      var duration=payload.duration
+      if duration == nil, song.duration>0 {
+        do {
+          let search=try await get(UnisonSearch.self,url+"/search",["q":payload.videoId,"limit":"3"])
+          duration=search?.data.first(where:{$0.videoId==payload.videoId})?.duration
+        } catch {return .init(status:"Lyrics service unavailable")}
+      }
+      guard let name=payload.song,let artist=payload.artist,let d=duration,
             song.duration>0,abs(d-song.duration)<2.1,
             song.recordingScore(.init(title:name,artist:artist,album:payload.album ?? "",duration:d)) != nil
       else {return .init()}

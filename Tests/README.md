@@ -112,3 +112,7 @@ Open Profile-LiveLyrics.app inside .build/perf for the muted Now Playing check. 
 ### 1.3.2 lyric checks
 
 Run `bash Tests/ui.sh Sources Direct132 Direct132 -Onone` for offline decoding, priority and retiming checks. Prefix with `SCARRLETT_LIVE_132=1` to request public-domain carol text using a temporary depot. Inspect each provider status and timing count separately. A passing live process requires at least one valid result and does not certify every service.
+
+### 1.3.3 isolated live checks
+
+Run `SCARRLETT_LIVE_133=1 bash Tests/ui.sh Sources Providers133 Providers133 -Onone`. Each run selects only the expected provider with a temporary depot. The test checks timing, attribution and approximate status for exact and alternate queries. Network access is required. No audio is requested or lyric text printed.

@@ -156,7 +156,7 @@ actor LyricDepot {
 
   func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,order:LyricOrder?=nil) -> AsyncStream<Result> {
     let preferences=order.map{"|131:"+$0.active.map(\.rawValue).joined(separator:",")} ?? ""
-    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + "|direct132" + preferences
+    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + "|direct133" + preferences
     let (stream,sink) = AsyncStream<Result>.makeStream(bufferingPolicy:.bufferingNewest(2))
     var seed=Result(order:order)
     if !force, var hit=cached(key,song:song) {

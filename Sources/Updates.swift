@@ -55,8 +55,8 @@ struct PublishedVersion: Decodable {
   let previewNumber = Bundle.main.infoDictionary?["ScarrlettPreviewNumber"] as? Int
   var preview: Bool { previewNumber != nil }
   var installed: String { version + (previewNumber.map { "-beta.\($0)" } ?? "") }
-  let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.2"
-  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "27"
+  let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.3"
+  let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "28"
   var panel=false
   var checking=false
   var message=""
