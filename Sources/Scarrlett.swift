@@ -10,7 +10,7 @@ import SwiftUI
   @State private var handledSignInRequest=false
   var body: some Scene {
     Window("Scarrlett", id: "player") {
-      Deck(p:p,accounts:accounts)
+      Deck(p:p,accounts:accounts).modifier(ConnectionLifecycle(p:p))
         .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
         .onChange(of:updates.panel) {
@@ -45,7 +45,7 @@ import SwiftUI
       }
     }
     Window("Mini Player", id: "mini") {
-      Mini(p:p).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
+      Mini(p:p).tint(Color(rgb:p.accent)).animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil:.easeInOut(duration:0.5),value:p.accent).id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
     }.windowStyle(.hiddenTitleBar).windowResizability(.contentSize)
   }
 }
@@ -119,7 +119,6 @@ struct Deck: View {
   @State private var queue = false
   @State private var focus = false
   @FocusState private var typing:Bool
-  @AppStorage("profileAccent") private var profileAccent=Palette.gold
   @AppStorage("profile.photo") private var profileData=Data()
   @AppStorage("lyricsVisible") private var lyrics = true
   @AppStorage("look") private var look = Look.original
@@ -210,7 +209,7 @@ struct Deck: View {
         } label: {
           HStack(spacing:6) {
             Image(systemName:dest.symbol)
-              .foregroundStyle(dest == .library ? Palette.champagne : dest == .player ? Palette.champagne : .white)
+              .foregroundStyle(dest == .library ? Color(rgb:p.accent) : dest == .player ? Color(rgb:p.accent) : .white)
             if !compact { Text(LocalizedStringKey(dest.rawValue)) }
           }.font(.system(size:13,weight:.semibold))
             .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
@@ -244,7 +243,7 @@ struct Deck: View {
             closeSearch()
             accounts?.selectSettings(.profile)
           } label:{
-            ProfileAvatar(data:profileData,size:28).overlay(Circle().stroke(Color(rgb:profileAccent),lineWidth:1.5))
+            ProfileAvatar(data:profileData,size:28).overlay(Circle().stroke(Color(rgb:p.accent),lineWidth:1.5))
           }.buttonStyle(.plain).help("Profile").accessibilityLabel("Profile")
         }
         Menu {
@@ -272,7 +271,7 @@ struct Deck: View {
         } label:{ Image(systemName:"ellipsis") }
           .menuIndicator(.hidden).fixedSize().help(updates.newer==nil ? "More":"Scarrlett update available").buttonStyle(.glass).controlSize(.large)
           .accessibilityLabel(updates.newer==nil ? "More":"Scarrlett update available")
-          .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(Palette.champagne).frame(width:7,height:7).allowsHitTesting(false)}}
+          .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(Color(rgb:p.accent)).frame(width:7,height:7).allowsHitTesting(false)}}
       }.frame(width:w,height:44)
     }.frame(height:44).zIndex(3)
   }
@@ -421,7 +420,7 @@ struct Deck: View {
     }
   }
   var body:some View {
-    playerSurface.tint(Color(rgb:profileAccent)).onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
+    playerSurface.tint(Color(rgb:p.accent)).animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil:.easeInOut(duration:0.5),value:p.accent).onChange(of:accounts?.editFromSettings,initial:true){if accounts?.editFromSettings == true {accounts?.editFromSettings=false; editLyrics()}}
     .background(PlayerAnchor(accounts:accounts,pinned:pinMain))
     .onChange(of:covered) {
       if covered { resumeSearch=typing; typing=false; options=false }

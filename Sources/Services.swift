@@ -223,21 +223,27 @@ struct DecodedArt:Sendable {
         kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:limit,
         kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary)
     else { return nil }
-    var rgb=0xffbeb7
+    var rgb=0xf07b70
     if limit >= 320, let context=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:32,
         space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
        let data=context.data?.assumingMemoryBound(to:UInt8.self) {
       context.interpolationQuality = .medium
       context.draw(bitmap,in:CGRect(x:0,y:0,width:8,height:8))
-      var best=0
+      var bins=Array(repeating:(w:0,r:0,g:0,b:0),count:64)
       for i in stride(from:0,to:256,by:4) {
         let r=Int(data[i]),g=Int(data[i+1]),b=Int(data[i+2])
         let hi=max(r,g,b), lo=min(r,g,b)
-        let score=(hi-lo)*hi
-        guard score>best else { continue }
-        best=score
-        func tint(_ c:Int)->Int { 162 + (c-lo)*93/max(1,hi-lo) }
-        rgb=tint(r)<<16 | tint(g)<<8 | tint(b)
+        guard data[i+3]>210,hi-lo>22,hi>45,lo<215 else {continue}
+        let index=(r/64)*16+(g/64)*4+b/64
+        let weight=min(120,hi-lo)
+        let old=bins[index]
+        bins[index]=(old.w+weight,old.r+r*weight,old.g+g*weight,old.b+b*weight)
+      }
+      if let bin=bins.max(by:{$0.w<$1.w}),bin.w>0 {
+        let lo=min(bin.r,bin.g,bin.b),hi=max(bin.r,bin.g,bin.b)
+        let lift=bin.g==lo ? 135:113
+        func tone(_ x:Int)->Int {lift+(x-lo)*(225-lift)/max(1,hi-lo)}
+        rgb=tone(bin.r)<<16 | tone(bin.g)<<8 | tone(bin.b)
       }
     }
     return .init(image:bitmap,accent:rgb)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>NSLocalNetworkUsageDescription</key><string>Pair with Scarrlett on a nearby Mac.</string>
+<key>NSBonjourServices</key><array><string>_scarrlett-link._tcp</string><string>_scarrlett-link._udp</string></array>
+<key>NSAppleMusicUsageDescription</key><string>Match a song on this iPhone for playback transfer.</string>
+</dict></plist>

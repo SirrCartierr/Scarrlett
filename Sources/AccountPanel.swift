@@ -141,7 +141,7 @@ struct AccountPanel: View {
               .font(.headline).foregroundStyle(.white).padding(.horizontal, 16).padding(
                 .vertical, 10
               )
-              .background(Color(rgb: accent).opacity(0.42), in: Capsule()).crystal()
+              .background(Color(rgb: p.accent).opacity(0.42), in: Capsule()).crystal()
           }.buttonStyle(.plain)
         }
         if offline {
@@ -264,7 +264,7 @@ struct AccountPanel: View {
           Label("Edit Profile", systemImage: "pencil").padding(.horizontal, 4)
         }
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 8).background(
-          Color(rgb: accent).opacity(0.48), in: Capsule()
+          Color(rgb: p.accent).opacity(0.48), in: Capsule()
         ).crystal().disabled(accounts.busy)
         Button(accounts.session == nil ? "Sign-in options" : "Account & Sync") {
           accounts.settingsPage = .account
@@ -330,7 +330,7 @@ struct AccountPanel: View {
             returnToPlayer()
           } label: {
             VStack(spacing: 7) {
-              Image(systemName: section.symbol).font(.title3).foregroundStyle(Color(rgb: accent))
+              Image(systemName: section.symbol).font(.title3).foregroundStyle(Color(rgb: p.accent))
               Text(String(section.profileCount(p))).font(.title.bold().monospacedDigit())
               Text(LocalizedStringKey(section.rawValue)).font(.callout.weight(.medium)).lineLimit(2)
                 .multilineTextAlignment(.center)
@@ -415,9 +415,18 @@ struct AccountPanel: View {
     case .storage: DownloadLibrary(p: p)
     case .maintenance: Maintenance(p: p)
     case .theme:
-      Button("Reset appearance") {look = .original;brightness=0.78;motion=true;accent=Palette.gold;flatBackdrop=false;seekHandle=false}
-      if previousAccent >= 0 { Button("Restore Previous Accent"){accent=previousAccent} }
-      ThemeEditor(look: $look, brightness: $brightness, motion: $motion, accent: $accent)
+      HStack {
+        Circle().fill(Color(rgb:p.accent)).frame(width:18,height:18)
+        Picker("Accent",selection:$player.tintMode) {
+          Text("Follow artwork").tag("art")
+          Text("Scarrlett Red").tag("red")
+          Text("Custom").tag("custom")
+        }
+      }
+      Text("Follow artwork adapts the player to each cover.").foregroundStyle(.secondary)
+      Button("Reset appearance") {look = .original;brightness=0.78;motion=true;accent=Palette.gold;p.customTint=accent;p.tintMode="art";flatBackdrop=false;seekHandle=false}
+      if previousAccent >= 0 { Button("Restore Previous Accent"){accent=previousAccent;p.customTint=accent;p.tintMode="custom"} }
+      ThemeEditor(look: $look, brightness: $brightness, motion: $motion, accent: Binding(get:{p.customTint},set:{value in accent=value;p.customTint=value;p.tintMode="custom"}))
     case .size:
       Slider(value: $miniWidth, in: 460...720, step: 10) { Text("Width · \(Int(miniWidth)) pt") }
     case .floating:
@@ -453,6 +462,7 @@ struct AccountPanel: View {
         Button("Bright") {bass = -1;mid=0;treble=3}
       }
     case .identity: profile
+    case .listens,.remote,.presence: ConnectionsView(p:p,item:item)
     case .sync:
       account
       if accounts.signingIn { Button("Cancel sign-in"){accounts.cancelLogin()} }
@@ -534,11 +544,11 @@ struct AccountPanel: View {
           Label {
             Text(LocalizedStringKey(page.rawValue)).fontWeight(.medium)
           } icon: {
-            Image(systemName: page.icon).foregroundStyle(active ? Color(rgb: accent) : .secondary)
+            Image(systemName: page.icon).foregroundStyle(active ? Color(rgb: p.accent) : .secondary)
           }
           .frame(maxWidth: .infinity, alignment: .leading).padding(10)
           .contentShape(Capsule())
-          .background { if active { Capsule().fill(Color(rgb: accent).opacity(0.13)).crystal() } }
+          .background { if active { Capsule().fill(Color(rgb: p.accent).opacity(0.13)).crystal() } }
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
       }
     }
@@ -597,7 +607,7 @@ struct AccountPanel: View {
                 if query.isEmpty {
                   HStack(spacing: 10) {
                     Image(systemName: accounts.settingsPage.icon).foregroundStyle(
-                      Color(rgb: accent)
+                      Color(rgb: p.accent)
                     ).accessibilityHidden(true)
                     Text(LocalizedStringKey(accounts.settingsPage.rawValue))
                   }.font(.title.bold()).id("heading")
@@ -632,7 +642,7 @@ struct AccountPanel: View {
                     }.buttonStyle(.plain).settingsGlass(interactive: true)
                       .overlay(
                         RoundedRectangle(cornerRadius: 22).strokeBorder(
-                          Color(rgb: accent).opacity(index == selection ? 0.9 : 0), lineWidth: 1.5
+                          Color(rgb: p.accent).opacity(index == selection ? 0.9 : 0), lineWidth: 1.5
                         ).allowsHitTesting(false)
                       ).id(index)
                   }
@@ -661,7 +671,7 @@ struct AccountPanel: View {
       .disabled(accounts.editingProfile).accessibilityHidden(accounts.editingProfile)
       .overlay {if accounts.editingProfile { ZStack {Color.black.opacity(0.83);profileEditor} }}
 
-      .toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: accent))
+      .toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: p.accent))
       .background {
         if !reduceTransparency {
           Rectangle().fill(.ultraThinMaterial).overlay(.black.opacity(contrast == .increased ? 0.74 : 0.46))
@@ -702,6 +712,7 @@ extension LibrarySection {
 enum SettingsPage: String, CaseIterable {
   case profile = "Profile"
   case account = "Account & Sync"
+  case connections = "Connections"
   case privacy = "Privacy & Data"
   case general = "General"
   case downloads = "Downloads"
@@ -714,7 +725,7 @@ enum SettingsPage: String, CaseIterable {
   case lyrics = "Lyrics"
   var group: String {
     switch self {
-    case .profile, .account, .privacy: "Personal"
+    case .profile, .account, .connections, .privacy: "Personal"
     case .general, .shortcuts, .downloads, .advanced: "App"
     case .appearance, .mini: "Look"
     default: "Listening"
@@ -723,6 +734,7 @@ enum SettingsPage: String, CaseIterable {
   var icon: String {
     switch self {
     case .profile: "person.crop.circle"
+    case .connections: "link"
     case .account: "icloud"
     case .privacy: "lock.shield"
     case .downloads: "arrow.down.circle"
@@ -740,6 +752,7 @@ enum SettingsPage: String, CaseIterable {
     switch self {
     case .profile: [.identity]
     case .account: [.sync]
+    case .connections: [.listens,.remote,.presence]
     case .privacy: [.data]
     case .downloads: [.storage]
     case .advanced: [.maintenance]
@@ -765,6 +778,9 @@ enum SettingItem: String, CaseIterable {
   case boost = "Stream volume boost"
   case streamNormalize = "Normalize streaming audio"
   case identity = "Name, photo and library"
+  case listens = "Listening services"
+  case remote = "Devices"
+  case presence = "Discord"
   case sync = "Sign-in and library sync"
   case data = "Sync preferences and export"
   case language = "Language"
@@ -825,6 +841,9 @@ enum SettingItem: String, CaseIterable {
   var keywords: String {
     switch self {
     case .identity: "avatar picture guest likes playlists albums artists foto gambar nama profil"
+    case .listens: "connections last.fm lastfm listenbrainz scrobble token server sambungan"
+    case .remote: "connections stream deck scarrlett link phone telefon"
+    case .presence: "connections discord rich presence buttons card privacy"
     case .sync: "login google sign in sign out merge conflict cloud log masuk akaun segerak"
     case .data: "history queue position resume backup export privacy sandaran privasi"
     case .style: "look theme tema gaya"

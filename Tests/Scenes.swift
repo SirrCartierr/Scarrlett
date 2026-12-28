@@ -56,7 +56,11 @@ import SwiftUI
     #endif
     #if INTEGRATED
     let session=Accounts(guest:p)
-    let deck=Deck(p:p,accounts:session)
+    let deck=Deck(p:p,accounts:session).environment(ConnectionHub())
+    session.selectSettings(.connections)
+    for w in [750,1060] {try shot("connections-"+String(w),deck,Double(w),w==750 ? 520:686)}
+    for (name,rgb) in [("warm",0xe18771),("cool",0x719fe1),("fallback",0xf07b70)] {p.accent=rgb;try shot(name,deck)}
+    p.accent=0xf07b70
     session.selectSettings(.profile)
     for width in [750,820,930,1096,1300,1060,1440] {
       try shot("embedded-"+String(width),deck,Double(width),width==1060 ? 686:width==1440 ? 900:520)

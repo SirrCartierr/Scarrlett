@@ -181,6 +181,7 @@ extension Player {
     }
   }
   func restart() {
+    listeningID=UUID()
     seek(0)
     if !playing && !connecting { control(.toggle) }
   }

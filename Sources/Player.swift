@@ -9,7 +9,21 @@ import UniformTypeIdentifiers
   var addSelection:[SavedRecording]?
   var editingStyle=false
   private var storage:UserDefaults {library.defaults}
-  var accent=0xffbeb7
+  var artworkTint = 0xf07b70
+  var tintMode:String {
+    get { styles.value.playerAccentMode ?? ([0xe8ba74,0xc6534d].contains(customTint) ? "art":"custom") }
+    set {
+      styles.value.playerAccentMode=newValue
+      styles.value.playerAccentRGB=customTint
+      styles.commit()
+    }
+  }
+  var customTint = 0xc6534d
+  var accent:Int {
+    get { tintMode == "custom" ? customTint : tintMode == "red" ? 0xf07b70 : artworkTint }
+    set { artworkTint=newValue }
+  }
+  @ObservationIgnored private var tintFallback:Task<Void,Never>?
   let likes: Likes
   private let lyrics:LyricDepot
   let choices:LyricChoices
@@ -28,6 +42,8 @@ import UniformTypeIdentifiers
        artwork:@escaping ArtRequest = { await CoverStore.shared.fetch($0) }) {
     let store=library ?? CollectionStore(directory:URL.temporaryDirectory.appending(path:UUID().uuidString),defaults:likes.defaults)
     self.library=store
+    let savedTint=store.defaults.object(forKey:"profileAccent") as? Int ?? 0xc6534d
+    customTint=savedTint
     self.styles=StyleBook(store.defaults)
     self.browser=Discovery(store.defaults)
     self.recent=(try? JSONDecoder().decode([LikedTrack].self,from:store.defaults.data(forKey:"listens.v1") ?? Data())) ?? []
@@ -39,8 +55,13 @@ import UniformTypeIdentifiers
     volume=max(0,min(100,store.defaults.object(forKey:"playerVolume") as? Int ?? 70))
     localVolume=volume
     streamSound.configure(store.defaults)
+    if let rgb=styles.value.playerAccentRGB,(0...0xffffff).contains(rgb) {customTint=rgb}
     styles.onChange={ [weak self] old,new in
       guard let self else{return}
+      if new.playerAccentRGB != old.playerAccentRGB,let rgb=new.playerAccentRGB,(0...0xffffff).contains(rgb) {
+        self.customTint=rgb
+        self.storage.set(rgb,forKey:"profileAccent")
+      }
       let a=old.options ?? LyricPreferences(),b=new.options ?? LyricPreferences()
       if a.sources != b.sources {self.sourcesChanged()}
       if a.shift != b.shift || a.words != b.words || a.lines != b.lines {self.locate()}
@@ -404,6 +425,7 @@ import UniformTypeIdentifiers
   }
   private var coverTask: Task<Void, Never>?
   private var searchTask: Task<Void, Never>?
+  var listeningID=UUID()
   private(set) var selectionID=UUID()
   private var preview: AVAudioPlayer?
   private var localVolume = 70
@@ -561,9 +583,16 @@ import UniformTypeIdentifiers
     searchTask?.cancel()
     lyricsVersion = UUID()
     pinnedLyrics=false;findingLyrics=false;lyricReports=[:]
+    listeningID=UUID()
     selectionID=UUID()
     cover = nil
-    accent=0xffbeb7
+    tintFallback?.cancel()
+    let pending=selectionID
+    tintFallback=Task { [weak self] in
+      try? await Task.sleep(for:.milliseconds(550))
+      guard !Task.isCancelled,let self,selectionID==pending,cover==nil else{return}
+      artworkTint=0xf07b70
+    }
     time = 0
     alternatives = []
     uri = videoID
@@ -913,6 +942,7 @@ import UniformTypeIdentifiers
         }
         if source == "Preview" || repeatOne {
           if loop {
+            listeningID=UUID()
             seek(0)
             control(.toggle)
           }

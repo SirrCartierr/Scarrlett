@@ -3,7 +3,6 @@ import SwiftUI
 
 struct Scrubber: View {
   @AppStorage("seekHandle") private var persistent=false
-  @AppStorage("profileAccent") private var accent=Palette.gold
   let value: Double
   let total: Double
   let label: String
@@ -16,7 +15,7 @@ struct Scrubber: View {
       let fraction = min(1, max(0, (preview ?? value) / max(total, 0.001)))
       ZStack(alignment: .leading) {
         Capsule().fill(.white.opacity(0.21))
-        Capsule().fill(Color(rgb:accent)).frame(width: w * fraction)
+        Capsule().fill(.tint).frame(width: w * fraction)
         if hover || preview != nil || (persistent && label=="Position") {
           Circle().fill(.white).frame(width: 11, height: 11).offset(x: fraction * (w - 11))
         }
@@ -298,7 +297,7 @@ struct TrackActions: View {
         p.rate(rating == 1 ? 0 : 1)
       } label: {
         Image(systemName: rating == 1 ? "heart.fill" : "heart").foregroundStyle(
-          rating == 1 ? Palette.champagne : .white)
+          rating == 1 ? Color(rgb:p.accent) : .white)
       }.help("Like in Scarrlett").accessibilityLabel("Like in Scarrlett").accessibilityValue(
         rating == 1 ? "On" : "Off")
       if !compact {
@@ -589,7 +588,7 @@ struct LikedSongs: View {
               Button {
                 p.likes.remove(item)
               } label: {
-                Image(systemName: "heart.fill").foregroundStyle(Palette.champagne).padding(6)
+                Image(systemName: "heart.fill").foregroundStyle(.tint).padding(6)
               }.accessibilityLabel("Unlike " + item.song.title).help("Remove from Liked Songs")
             }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
               .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))

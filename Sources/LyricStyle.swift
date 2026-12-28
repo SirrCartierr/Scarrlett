@@ -133,6 +133,8 @@ struct LyricStyle: Codable, Equatable, Sendable {
 
 @Observable @MainActor final class StyleBook {
   struct Collection:Codable, Equatable {
+    var playerAccentMode:String?
+    var playerAccentRGB:Int?
     var options:LyricPreferences?
     var style=LyricStyle()
     var selected=""
@@ -170,6 +172,8 @@ struct LyricStyle: Codable, Equatable, Sendable {
         return style
       }
       var recovered=Collection()
+      recovered.playerAccentMode=root["playerAccentMode"] as? String
+      recovered.playerAccentRGB=root["playerAccentRGB"] as? Int
       if let options=root["options"],let bytes=try? JSONSerialization.data(withJSONObject:options) {
         recovered.options=try? JSONDecoder().decode(LyricPreferences.self,from:bytes)
       }

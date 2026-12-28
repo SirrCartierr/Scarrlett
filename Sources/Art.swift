@@ -202,6 +202,11 @@ struct Aura: View {
         Color(rgb:0x050304)
         if !flat && art == nil {
           CrimsonSilk(moving:animate)
+            .saturation(p.info == nil || p.accent==0xf07b70 ? 1:0.12)
+            .colorMultiply(p.info == nil ? .white:Color(rgb:p.accent))
+          if p.info != nil {
+            LinearGradient(colors:[Color(rgb:p.accent).opacity(0.10),.clear,Color(rgb:p.accent).opacity(0.055)],startPoint:.topTrailing,endPoint:.bottomLeading)
+          }
           Color.black.opacity(max(0,min(0.29,(0.78-brightness)*0.48)))
         }
         if !flat, let art {
@@ -210,7 +215,7 @@ struct Aura: View {
             if solid || economise {
               Color(rgb:p.accent).opacity(0.22)
             } else {
-              Image(nsImage:art).resizable().scaledToFill()
+              Image(nsImage:art).resizable().scaledToFill().overlay(Color(rgb:p.accent).opacity(0.09))
                 .frame(width:w,height:h).clipped().scaleEffect(1.45)
                 .blur(radius:min(78,w*0.08),opaque:true).saturation(1.65)
                 .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
@@ -220,7 +225,7 @@ struct Aura: View {
               }
             }
             if look == .poster {
-              Image(nsImage:art).resizable().scaledToFill().frame(width:w*0.62,height:h).clipped()
+              Image(nsImage:art).resizable().scaledToFill().overlay(Color(rgb:p.accent).opacity(0.09)).frame(width:w*0.62,height:h).clipped()
                 .mask(LinearGradient(colors:[.black,.black,.clear],startPoint:.leading,endPoint:.trailing))
                 .frame(width:w,alignment:.leading)
             }
@@ -244,7 +249,7 @@ struct Aura: View {
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in economise=ProcessInfo.processInfo.economise }
         .task(id:p.cover) {
           if p.cover == nil && displayed != nil && p.streaming {
-            try? await Task.sleep(for:.milliseconds(350))
+            try? await Task.sleep(for:.milliseconds(550))
           }
           if !Task.isCancelled { displayed=p.cover }
         }
@@ -300,8 +305,8 @@ struct Album: View {
 }
 
 enum Palette {
-  static let gold=0xe8ba74
-  static var champagne:Color {Color(rgb:gold)}
+  static let gold=0xc6534d
+  static var champagne:Color {Color(rgb:0xf07b70)}
   static func migrate(_ defaults:UserDefaults) {
     guard !defaults.bool(forKey:"accentMigrated130") else{return}
     if defaults.integer(forKey:"profileAccent")==0xff4278 {

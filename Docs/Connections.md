@@ -1,0 +1,50 @@
+# Connections and color in Scarrlett 1.3.7
+
+Press ⌘, and choose **Connections** below Account & Sync. All sharing starts off. For each service, use the account you want to receive your activity. Keep secrets in the app’s secure fields. Never paste them into issues, chat or a public repository.
+
+### Last.fm
+
+Open [My API accounts](https://www.last.fm/api/accounts) and sign in. If you have no application, [register one](https://www.last.fm/api/account/create) for personal desktop scrobbling. Copy its API key and shared secret to the two fields. Choose Connect, approve access in the browser and choose Finish sign-in. Look for your username and check your Last.fm recent tracks after a qualifying play. Disconnect removes the local session.
+
+### ListenBrainz
+
+Sign in with MusicBrainz and open [ListenBrainz settings](https://listenbrainz.org/settings/). Copy the user token. Leave Server blank for the official service. For a compatible installation, set the HTTPS server origin first, without the /1 path. Paste a token issued by that server and confirm the destination. The app checks the [token validation endpoint](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) before saving.
+
+Both services receive Now Playing and eligible listens. The local meter counts advancing playback, skips pauses and large seeks, and queues a listen after half the duration or four minutes, whichever comes first, for tracks longer than 30 seconds. Failed submissions retry every minute. A server that accepts a request but loses its acknowledgement can still receive a retry.
+
+### Discord
+
+Open the [Discord developer portal](https://discord.com/developers/applications), sign in and select or create a Scarrlett application. Copy **Application ID** from General Information. Keep the client secret and bot token private. Start Discord desktop, allow activity sharing in Discord and enable Rich Presence in Scarrlett. Verify the status above the local preview and check from another account. The registered name determines the real app name. The preview uses Scarrlett as a label.
+
+The app communicates through [Discord desktop RPC](https://docs.discord.com/developers/topics/rpc). Hide details suppresses all track fields. Pause hides activity by default. Available buttons open public YouTube Music items. Artist badges need a matching artist image in the loaded catalogue. The app badge requires an asset named scarrlett in the Discord application. Rendering varies by client. A local preview cannot confirm publication. There is no shared internet listening session or Listen Together invitation.
+
+### Stream Deck
+
+Use a macOS Stream Deck installation supporting Node 24. The [plugin manifest](https://docs.elgato.com/streamdeck/sdk/references/manifest/) and JavaScript are in Companions/com.sirrcartierr.scarrlett.sdPlugin. Quit Stream Deck, copy this folder to ~/Library/Application Support/com.elgato.StreamDeck/Plugins/ and reopen Stream Deck. Add a Scarrlett action. Enable Stream Deck on the Mac and compare the six digits displayed on the key before choosing Allow. Reapprove after reconnecting. The plugin connects only to 127.0.0.1 on port 49371. Use a trusted Mac account.
+
+### Scarrlett Link for iPhone
+
+Open Companions/iPhone/ScarrlettLink.xcodeproj in Xcode. Select a signing team and a unique bundle identifier, choose the connected iPhone and run. This companion is distributed as source. Allow local network access on both devices. Keep both apps in the foreground during testing. Enable Scarrlett Link on the Mac, enter the six digits on the phone within 90 seconds, select the Mac and approve the device in Connections. Forget or switch off to revoke access. Pair again for a new session.
+
+The iPhone can control Mac playback and display progress and up to 20 upcoming titles. For transfer, start playback on the Mac and choose Play on iPhone. The phone needs permission to read its Music library and a playable, unprotected local file with the same title and artist and a duration within two seconds. Return to Mac hands back the position. Streaming credentials, audio files and YouTube Music stream links stay on their originating device. Automatic queue advancement on iPhone and continuous background handoff are outside this build.
+
+### Appearance
+
+Choose Follow artwork, Scarrlett Red or Custom. Follow artwork recalculates the active color for each new cover. Grayscale and unavailable covers fall back to scarlet. Identical artwork can produce the same accent. Manual lyric colors stay fixed.
+
+### Verification
+
+- Mac build, local upgrade, embedded Settings, layout checks and synthetic playback controls passed.
+- Last.fm and ListenBrainz passed simulated submission tests. The live endpoints rejected deliberately invalid credentials. Account sign-in and submission still require a consenting account.
+- Discord passed local socket handshake, update, clear and privacy tests. Real profile publication remains unverified.
+- Stream Deck passed a local connection, approval and volume test. Hardware and the Elgato host remain unverified.
+- The unsigned iPhone app built against the iOS SDK. Physical pairing and audio transfer remain unverified.
+
+Run the local checks with the following commands.
+
+```sh
+bash Tests/run.sh
+bash Tests/ui.sh Sources Connections137 connections137 -Onone
+python3 Tests/Discord137.py
+SWIFT_TEST_FLAGS="-D OFFLINE -D PREVIEW5 -D INTEGRATED" bash Tests/ui.sh Sources Scenes scenes137
+```

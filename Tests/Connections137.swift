@@ -1,0 +1,169 @@
+import Network
+import SwiftUI
+
+@main @MainActor struct ConnectionChecks {
+  static func main() async throws {
+    URLProtocol.registerClass(MockListenTransport.self)
+    let name = UUID().uuidString
+    let d = UserDefaults(suiteName: name)!
+    defer { d.removePersistentDomain(forName: name) }
+    let p = Player(likes: Likes(d))
+    let song = SongInfo(title: "Fixture", artist: "Test", album: "Sample", duration: 80)
+    let item = Listen(id: UUID(), song: song, start: 100)
+    let brainz = ListenAccount(token: "fixture", server: "https://mock.invalid")
+    let user = try await brainz.verify()
+    precondition(user == "test")
+    let pending = try await ListenAccount(key: "key", secret: "privateKey").authorize()
+    let last = try await pending.authorize()
+    for account in [brainz, last] {
+      try await account.submit(item, live: true)
+      try await account.submit(item, live: false)
+    }
+    URLProtocol.unregisterClass(MockListenTransport.self)
+    print(
+      "PASS simulated Last.fm authorization, ListenBrainz token check and both submission formats")
+    let id = UUID()
+    var meter = PlayMeter()
+    precondition(meter.sample(id, song, 0, true, 0).0 != nil)
+    precondition(meter.sample(id, song, 10, true, 10).1 == nil)
+    precondition(meter.sample(id, song, 65, true, 11).1 == nil)
+    precondition(meter.sample(id, song, 65, false, 25).1 == nil)
+    precondition(meter.sample(id, song, 10, true, 26).1 == nil)
+    precondition(meter.sample(id, song, 40, true, 56).1 != nil)
+    precondition(meter.sample(id, song, 80, true, 96).1 == nil)
+    precondition(meter.sample(UUID(), song, 0, true, 97).0 != nil)
+    for bad in [
+      "http://example.com", "https://a:b@example.com", "https://example.com?url=1",
+      "https://example.com#fragment",
+    ] {
+      precondition((try? ListenAccount.endpoint(bad)) == nil)
+    }
+    precondition((try? ListenAccount.endpoint("")) == "https://api.listenbrainz.org")
+    print(
+      "PASS listen thresholds, skips, pauses, duplicate prevention, repeats and server validation")
+    p.info = song
+    p.current = LikedTrack(
+      song: song, source: "YouTube Music", uri: "example1234", file: nil,
+      image: "https://i.ytimg.com/fixture")
+    p.playing = true
+    p.time = 4
+    var o = PresenceOptions()
+    precondition(PresenceCard(p, o).payload() == nil)
+    o.enabled = true
+    let visible = String(decoding: PresenceCard(p, o).payload()!, as: UTF8.self)
+    precondition(
+      visible.contains("Fixture") && visible.contains("buttons") && visible.contains("timestamps"))
+    o.hidden = true
+    precondition(String(decoding: PresenceCard(p, o).payload()!, as: UTF8.self) == "{\"type\":2}")
+    p.playing = false
+    o.hidden = false
+    precondition(PresenceCard(p, o).payload() == nil)
+    o.paused = true
+    precondition(
+      !String(decoding: PresenceCard(p, o).payload()!, as: UTF8.self).contains("timestamps"))
+    print("PASS Discord opt-in, privacy, links and paused state")
+    func tint(_ color: NSColor) -> Int {
+      let image = NSImage(size: NSSize(width: 48, height: 48), flipped: false) { r in
+        color.setFill()
+        r.fill()
+        return true
+      }
+      return DecodedArt.decode(image.tiffRepresentation!, limit: 960)!.accent
+    }
+    let blue = tint(.blue)
+    let red = tint(.red)
+    let green = tint(.green)
+    precondition(
+      blue & 255 > blue >> 16 && red >> 16 > red & 255 && (green >> 8) & 255 > green & 255)
+    precondition(tint(.gray) == 0xf07b70 && tint(.clear) == 0xf07b70)
+    p.accent = blue
+    precondition(p.accent == blue)
+    p.tintMode = "red"
+    p.accent = green
+    precondition(p.accent == 0xf07b70)
+    p.customTint = 0x99aabb
+    p.tintMode = "custom"
+    precondition(Player(likes: Likes(d)).accent == 0x99aabb)
+    p.tintMode = "art"
+    precondition(p.accent == green)
+    print("PASS cover extraction, monochrome fallback, fixed and restored custom tints")
+    let remote = RemoteControls()
+    remote.player = p
+    p.control(.volume(30))
+    remote.setDeck(true)
+    let c = NWConnection(host: "127.0.0.1", port: 49371, using: .tcp)
+    c.start(queue: .main)
+    defer {
+      c.cancel()
+      remote.setDeck(false)
+    }
+    func write(_ line: String) {
+      c.send(content: Data((line + "\n").utf8), completion: .idempotent)
+    }
+    write("Scarrlett Deck 1 135790")
+    write("up")
+    for _ in 0..<60 where !remote.deckRequest { try await Task.sleep(for: .milliseconds(50)) }
+    precondition(remote.deckCode == "135790" && p.volume == 30)
+    remote.approveDeck(true)
+    write("up")
+    for _ in 0..<60 where p.volume == 30 { try await Task.sleep(for: .milliseconds(50)) }
+    precondition(p.volume == 35)
+    remote.setDeck(false)
+    write("up")
+    try await Task.sleep(for: .milliseconds(150))
+    precondition(p.volume == 35 && !remote.connected)
+    print("PASS real loopback pairing, control, rejection before approval and shutdown")
+  }
+}
+final class MockListenTransport: URLProtocol, @unchecked Sendable {
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    let u = request.url!
+    var bytes = request.httpBody ?? Data()
+    if let stream = request.httpBodyStream {
+      stream.open()
+      defer { stream.close() }
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      while true {
+        let n = stream.read(&buffer, maxLength: 4096)
+        if n <= 0 { break }
+        bytes.append(contentsOf: buffer.prefix(n))
+      }
+    }
+    let body = String(decoding: bytes, as: UTF8.self)
+    var response = ""
+    if u.host == "mock.invalid" {
+      precondition(request.value(forHTTPHeaderField: "Authorization") == "Token fixture")
+      if u.path == "/1/validate-token" {
+        response = #"{"valid":true,"user_name":"test"}"#
+      } else {
+        precondition(u.path == "/1/submit-listens" && body.contains("Fixture"))
+        precondition(body.contains("playing_now") != body.contains("listened_at"))
+        response = #"{"status":"ok"}"#
+      }
+    } else {
+      precondition(
+        u.host == "ws.audioscrobbler.com" && body.contains("api_sig=")
+          && !body.contains("privateKey"))
+      if body.contains("getToken") {
+        response = #"{"token":"temporary"}"#
+      } else if body.contains("getSession") {
+        response = #"{"session":{"name":"test","key":"session"}}"#
+      } else if body.contains("scrobble") {
+        precondition(body.contains("timestamp=") && body.contains("sk=session"))
+        response = #"{"scrobbles":{"@attr":{"accepted":1}}}"#
+      } else {
+        precondition(body.contains("updateNowPlaying"))
+        response = "{}"
+      }
+    }
+    client?.urlProtocol(
+      self,
+      didReceive: HTTPURLResponse(url: u, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+      cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(response.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
+  override func stopLoading() {}
+}

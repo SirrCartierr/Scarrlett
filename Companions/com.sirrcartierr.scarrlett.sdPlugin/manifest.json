@@ -1,0 +1,120 @@
+{
+  "UUID": "com.sirrcartierr.scarrlett",
+  "Name": "Scarrlett",
+  "Version": "1.3.7.0",
+  "Author": "Scarrlett",
+  "CodePath": "deck.js",
+  "Icon": "icon",
+  "Description": "Local playback controls for Scarrlett",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "26"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "UUID": "com.sirrcartierr.scarrlett.toggle",
+      "Name": "Play or Pause",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Play or Pause"
+    },
+    {
+      "UUID": "com.sirrcartierr.scarrlett.previous",
+      "Name": "Previous",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Previous"
+    },
+    {
+      "UUID": "com.sirrcartierr.scarrlett.next",
+      "Name": "Next",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Next"
+    },
+    {
+      "UUID": "com.sirrcartierr.scarrlett.mute",
+      "Name": "Mute",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Mute"
+    },
+    {
+      "UUID": "com.sirrcartierr.scarrlett.down",
+      "Name": "Volume Down",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Volume Down"
+    },
+    {
+      "UUID": "com.sirrcartierr.scarrlett.up",
+      "Name": "Volume Up",
+      "Icon": "icon",
+      "States": [
+        {
+          "Image": "icon",
+          "TitleAlignment": "bottom",
+          "FontSize": "12"
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Volume Up"
+    }
+  ]
+}

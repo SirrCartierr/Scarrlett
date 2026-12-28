@@ -74,7 +74,7 @@ struct AddToMix:View {
               ForEach(p.library.mixes.filter{query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)}){ mix in
                 Button {selected=mix.id} label:{
                   HStack {MixArt(store:p.library,mix:mix,size:34);Text(mix.name).lineLimit(1);Spacer()
-                    if selected==mix.id {Image(systemName:"checkmark").foregroundStyle(Palette.champagne)}
+                    if selected==mix.id {Image(systemName:"checkmark").foregroundStyle(.tint)}
                   }.padding(6).contentShape(Rectangle())
                 }.buttonStyle(.plain)
               }
@@ -275,7 +275,7 @@ struct MyLibrary: View {
 
   private func sectionLabel(_ item: LibrarySection) -> some View {
     HStack(spacing: 6) {
-      Image(systemName: item.symbol).foregroundStyle(section == item ? Palette.champagne : .white.opacity(0.8))
+      Image(systemName: item.symbol).foregroundStyle(section == item ? Color(rgb:p.accent) : .white.opacity(0.8))
       Text(item.rawValue)
       if section == item {
         Text("\(count)").monospacedDigit().foregroundStyle(.secondary).font(.caption.bold())
@@ -345,7 +345,7 @@ struct MyLibrary: View {
                 }.contentShape(Rectangle())
               }
               Button("Remove", systemImage: "bookmark.fill") { remove([.pin(pin)]) }
-                .labelStyle(.iconOnly).foregroundStyle(Palette.champagne).help("Remove from Library")
+                .labelStyle(.iconOnly).foregroundStyle(.tint).help("Remove from Library")
                 .accessibilityLabel("Remove " + pin.title + " from Library")
             }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
               .background(.white.opacity(0.055), in: .rect(cornerRadius: 16))
