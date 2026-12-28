@@ -419,6 +419,7 @@ actor MusicStreams {
     didSet {expiry=(streams?.files.first?.url ?? streams?.playlist)?.mediaExpiry}
   }
   var loader:AudioRanges?
+  var processor:StreamProcessor?
   var item:AVPlayerItem?
   var photo:DecodedArt?
   var photoTask:Task<Void,Never>?

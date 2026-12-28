@@ -36,6 +36,8 @@ import AVFoundation
     p.startCollection([track],at:track)
     for _ in 0..<600 where !p.playing {try await Task.sleep(for:.milliseconds(15))}
     guard p.playing else {print(p.error,p.status);exit(1)}
+    defaults.set(4,forKey:"streamBoost")
+    p.applyEffects()
     p.sheet=LyricSheet(lines:PreviewSong.lines,credit:"Preview")
     var seen=Set<Int>(),worst=0.0
     let cues=PreviewSong.lines.flatMap(\.cues)
@@ -47,6 +49,10 @@ import AVFoundation
       }
       if t>9.4 {break}
     }
+    guard let fx=p.processor else {fatalError("No stream processor")}
+    let input=fx.input.load(ordering:.relaxed),output=fx.output.load(ordering:.relaxed)
+    print("PCM frames",fx.frames.load(ordering:.relaxed),"input",input,"output",output,"peak",fx.peak.load(ordering:.relaxed))
+    precondition(input>0 && output>input*1.3 && fx.peak.load(ordering:.relaxed)<=0.981)
     print("Stream cues",seen.count,"max sampled onset lag",worst)
     precondition(seen.count>=12 && worst<0.1)
     p.control(.toggle)

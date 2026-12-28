@@ -40,6 +40,8 @@ struct AccountPanel: View {
   @AppStorage("gapless") private var gapless = true
   @AppStorage("fade") private var fade = 0.0
   @AppStorage("quality") private var quality = "Best available"
+  @AppStorage("streamNormalize") private var streamNormalize=false
+  @AppStorage("streamBoost") private var streamBoost=0
   @AppStorage("normalize") private var normalize = false
   @AppStorage("pinMain") private var pinMain = false
   @AppStorage("allSpaces") private var allSpaces = false
@@ -432,8 +434,15 @@ struct AccountPanel: View {
         of: quality
       ) { p.resetTransitions() }
     case .normalize: settingSwitch(item, $normalize).onChange(of: normalize) { p.applyEffects() }
+    case .streamNormalize:
+      settingSwitch(item,$streamNormalize).onChange(of:streamNormalize){p.applyEffects()}
+    case .boost:
+      Stepper(streamBoost==0 ? "Off":"+\(streamBoost) dB",value:$streamBoost,in:0...6)
+        .onChange(of:streamBoost){p.applyEffects()}
+    case .levels:
+      StreamLevels(p:p)
     case .eq:
-      Text("Local equalizer").font(.headline)
+      Text("Equalizer").font(.headline)
       equalizer("Bass", $bass)
       equalizer("Midrange", $mid)
       equalizer("Treble", $treble)
@@ -466,7 +475,7 @@ struct AccountPanel: View {
       Slider(
         value: Binding(get: { Double(p.volume) }, set: { p.control(.volume(Int($0.rounded()))) }),
         in: 0...100
-      ) { Text("Volume · \(p.volume)%") }.disabled(p.info == nil)
+      ) { Text("Volume · \(p.volume)%") }
     case .lyrics: settingSwitch(item, $visible)
     case .typography,.companions,.trims,.providers: LyricSettings(p:p,item:item)
     case .editor:
@@ -739,7 +748,7 @@ enum SettingsPage: String, CaseIterable {
     case .appearance: [.style, .theme, .light, .waves, .flatBackdrop, .seekHandle]
     case .mini: [.mini, .size, .allSpaces, .nextLyric, .floating]
     case .playback: [.time, .auto, .gapless, .fade]
-    case .sound: [.sound, .quality, .normalize, .eqDisabled, .eq]
+    case .sound: [.sound, .levels, .streamNormalize, .boost, .quality, .normalize, .eqDisabled, .eq]
     case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .providers]
     }
   }
@@ -751,7 +760,10 @@ enum SettingItem: String, CaseIterable {
   case nextLyric = "Show the next lyric"
   case seekHandle = "Always show seek handle"
   case flatBackdrop = "Solid black background"
-  case eqDisabled = "Bypass local equalizer"
+  case eqDisabled = "Bypass equalizer"
+  case levels = "Stream levels"
+  case boost = "Stream volume boost"
+  case streamNormalize = "Normalize streaming audio"
   case identity = "Name, photo and library"
   case sync = "Sign-in and library sync"
   case data = "Sync preferences and export"
@@ -795,15 +807,18 @@ enum SettingItem: String, CaseIterable {
       "Prepares adjacent local files and queues compatible streams ahead of time. Network and format changes can cause gaps."
     case .quality:
       "Applies to the next stream. Data saver prefers lower bitrate AAC when available."
-    case .normalize:
-      "Uses sampled local track levels and peak headroom. Streaming volume is unchanged."
+    case .normalize: "Uses sampled local track levels and peak headroom."
+    case .streamNormalize: "Gently balances quiet and loud passages in YouTube Music AAC streams."
+    case .boost: "Adds up to 6 dB to AAC streams with soft peak limiting. Start at a low listening volume."
+    case .levels: "YouTube Music before and after effects, in dBFS RMS, before the volume slider."
+    case .eqDisabled: "Bypass bass, midrange and treble for local files and YouTube Music AAC streams."
     case .language: "Applies to navigation and common controls. Some text remains in English."
     case .online:
       "Enabled providers receive track metadata for this song and up to two upcoming tracks. YouTube Music and Unison use the video ID. Better Lyrics and QQ can require service authorization."
     case .time: "Switch between remaining and elapsed time in the play bar."
     case .mini: "Keep a floating player above your other windows."
     case .editor: "Customize fonts, alignment and karaoke behaviour in the player."
-    case .sound: "Adjust the current source’s playback volume."
+    case .sound: "Remember the last volume on this Mac for this profile."
     default: ""
     }
   }
@@ -1387,5 +1402,25 @@ struct LyricSettings:View {
         Button("Reset source priority"){book.options.sources=LyricOrder();book.commit()}.buttonStyle(CollectionButton())
       }
     }
+  }
+}
+
+private struct StreamLevels:View {
+  let p:Player
+  private func db(_ energy:Float)->String {
+    energy>0.00000001 ? String(format:"%.1f",10*log10(energy)):"−∞"
+  }
+  var body:some View {
+    TimelineView(.periodic(from:.now,by:0.33)){_ in
+      if !p.streaming || p.info==nil {
+        Text("Play a YouTube Music song")
+      } else if let fx=p.processor,fx.frames.load(ordering:.relaxed)>0 {
+        let before=fx.input.load(ordering:.relaxed)
+        let after=fx.output.load(ordering:.relaxed)
+        Text("In \(db(before))   →   Out \(db(after))").monospacedDigit()
+      } else {
+        Text(p.playing ? "Effects unavailable for this stream":"Waiting for audio")
+      }
+    }.font(.callout)
   }
 }

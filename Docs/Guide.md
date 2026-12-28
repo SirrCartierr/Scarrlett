@@ -12,7 +12,19 @@ Press **⌘,** to open General. Press **/** on the Settings page to search, then
 
 **Downloads** copies files you select to your chosen folder and never overwrites existing files. Choose an item to play or reveal it in Finder to manage it. **Advanced** shows app and library diagnostics and can clear cached lyric lookups. Imported lyrics remain intact.
 
-**Playback** controls recommendation autoplay and gapless preparation. Local crossfade takes priority over gapless mode. In **Sound**, normalization estimates local track levels from short samples. Bass, midrange and treble apply to mono and stereo local files. The streaming quality preference applies to the next stream and depends on available AAC formats.
+**Playback** controls recommendation autoplay and gapless preparation. Local crossfade takes priority over gapless mode. The streaming quality preference applies to the next stream and depends on available AAC formats.
+
+### Sound
+
+Open **Settings → Sound**. The playback volume, including mute, is saved on this Mac for the current profile. System volume is independent.
+
+- **Stream levels** shows the incoming YouTube Music AAC signal and the same signal after processing. The numbers are short-term RMS in dBFS before the player volume slider. A less negative number means a higher signal level. The meter is local and saves no audio.
+- **Normalize streaming audio** gradually adjusts loudness toward −18 dBFS RMS using a rolling average. Silence is excluded. The available correction ranges from approximately −9 to +6 dB. This is an estimate, not a LUFS measurement.
+- **Stream volume boost** adds 0–6 dB. Start with the volume low. Strong peaks are softened, so the measured increase can be smaller than the selected gain.
+- **Equalizer** controls bass, midrange and treble for local files and supported streams. Bypass leaves normalization and boost independent. Local normalization uses samples from the file.
+- Effects work with mono or stereo AAC on the range-based player. If a stream falls back to HLS, ordinary volume still works and the stream meter indicates unavailable processing.
+
+For a comparison, bypass EQ and turn off streaming normalization and boost. The two readings should match. Turn on one control at a time and compare the two readings during the same passage. This compares the stream within Scarrlett. Other players can apply their own volume or loudness adjustments.
 
 Listening time counts active local and stream playback on this Mac from preview 5 onward. The built-in preview is excluded. The favourite artist ranking counts liked songs per artist.
 

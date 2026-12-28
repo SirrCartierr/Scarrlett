@@ -116,3 +116,7 @@ Run `bash Tests/ui.sh Sources Direct132 Direct132 -Onone` for offline decoding, 
 ### 1.3.3 isolated live checks
 
 Run `SCARRLETT_LIVE_133=1 bash Tests/ui.sh Sources Providers133 Providers133 -Onone`. Each run selects only the expected provider with a temporary depot. The test checks timing, attribution and approximate status for exact and alternate queries. Network access is required. No audio is requested or lyric text printed.
+
+### Sound and streaming in 1.3.5
+
+Run `bash Tests/ui.sh Sources Sound135 Sound135 -Onone -D OFFLINE` to verify saved volume, mute, frequency response, bypass, normalization and overdrive protection. Run `bash Tests/ui.sh Sources StreamLyrics StreamLyrics -Onone -D OFFLINE` to send original AAC through the streaming resource loader and verify that the audio tap receives frames, responds to a live boost and retains lyric timing across seeks. Use Settings → Sound → Stream levels to compare live YouTube Music input with processed output.

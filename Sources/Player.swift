@@ -36,6 +36,9 @@ import UniformTypeIdentifiers
     self.likes = likes
     self.lyrics = lyrics
     self.artwork = artwork; self.resolve=resolve
+    volume=max(0,min(100,store.defaults.object(forKey:"playerVolume") as? Int ?? 70))
+    localVolume=volume
+    streamSound.configure(store.defaults)
     styles.onChange={ [weak self] old,new in
       guard let self else{return}
       let a=old.options ?? LyricPreferences(),b=new.options ?? LyricPreferences()
@@ -219,6 +222,7 @@ import UniformTypeIdentifiers
     cancelPreparation()
   }
   func applyEffects(){
+    streamSound.configure(storage)
     (audio as? LocalDeck)?.configure(storage)
     queuedLocal?.configure(storage)
   }
@@ -353,6 +357,15 @@ import UniformTypeIdentifiers
   private(set) var selectionID=UUID()
   private var preview: AVAudioPlayer?
   private var localVolume = 70
+  let streamSound=StreamSound()
+  var processor:StreamProcessor?
+  private func processStream(_ item:AVPlayerItem)->StreamProcessor {
+    let processor=StreamProcessor(streamSound)
+    Task { [weak item] in
+      if let item {await processor.attach(item)}
+    }
+    return processor
+  }
   private var revision = 0
   var duration: Double { resolvedDuration > 0 ? resolvedDuration : info?.duration ?? 0 }
   var effectiveOffset:Double {offset-styles.options.delay(wordTimed:wordTimed)}
@@ -643,6 +656,15 @@ import UniformTypeIdentifiers
   }
 
   func control(_ action: Control) {
+    if case .volume(let requested)=action {
+      let value=max(0,min(100,requested))
+      storage.set(value,forKey:"playerVolume")
+      localVolume=value
+      volume=value
+      if streaming {stream?.volume=Float(value)/100}
+      else {audio?.volume=Float(value)/100}
+      return
+    }
     if streaming {
       switch action {
       case .next: nextStream()
@@ -687,10 +709,7 @@ import UniformTypeIdentifiers
           status = stream == nil ? "Connecting…" : "Buffering…"
           stream?.play()
         }
-      case .volume(let v):
-        localVolume = v
-        volume = v
-        stream?.volume = Float(v)/100
+      case .volume: break
       case .seek(let t):
         lastAdvance = .now
         time = t
@@ -712,7 +731,7 @@ import UniformTypeIdentifiers
     }
     error = ""
     guard let audio else { return }
-    switch action {case .volume: break;default:resetTransitions()}
+    resetTransitions()
     switch action {
     case .toggle:
       if audio.isPlaying {
@@ -731,10 +750,7 @@ import UniformTypeIdentifiers
       seekNumber += 1
       audio.currentTime = t
       time = t
-    case .volume(let v):
-      localVolume = v
-      volume = v
-      audio.volume = Float(v) / 100
+    case .volume: break
     case .loop(let on): loop = on
     case .shuffle(let on): shuffle = on
     }
@@ -1098,6 +1114,7 @@ extension Player {
     ended = nil
     failedEnd = nil
     if !keepingQueue { stream?.pause();stream?.removeAllItems() }
+    processor=nil
     stream = nil
     ranges?.cancel()
     ranges = nil
@@ -1292,8 +1309,13 @@ extension Player {
       loader.onRetry={ [weak self] in self?.mark("range retry") }
       loader.warm()
       if let engine,let item=warm?.item,engine.currentItem === item {
+        processor=warm?.processor
         beginStream(item,engine:engine)
-      } else { beginStream(loader.item()) }
+      } else {
+        let item=loader.item()
+        processor=processStream(item)
+        beginStream(item)
+      }
     } else if let master = playlist {
       playlist = nil
       guard master.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
@@ -1443,6 +1465,7 @@ extension Player {
         let item=loader.item()
         item.preferredForwardBufferDuration=3
         if self.storage.object(forKey:"gapless") as? Bool != false,let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
+          candidate.processor=self.processStream(item)
           candidate.item=item
           engine.actionAtItemEnd = .advance
           engine.insert(item,after:engine.currentItem)
@@ -1573,5 +1596,137 @@ extension AVAudioPlayer:FilePlayback {}
   func stop(){
     generation=UUID();isPlaying=false;base=0
     node.stop();engine.stop()
+  }
+}
+
+import MediaToolbox
+import Synchronization
+
+// One settings snapshot per render block. No UserDefaults or UI work on the audio thread.
+final class StreamSound:Sendable {
+  let settings=Atomic<UInt64>(0x0c0c0c00)
+  func configure(_ d:UserDefaults) {
+    var bits:UInt64=d.bool(forKey:"streamNormalize") ? 1:0
+    bits |= UInt64(max(0,min(6,d.integer(forKey:"streamBoost")))) << 1
+    for (i,key) in ["bass","mid","treble"].enumerated() {
+      let db=d.bool(forKey:"eqDisabled") ? 0:max(-12,min(12,d.integer(forKey:key)))
+      bits |= UInt64(db+12) << (8+i*8)
+    }
+    settings.store(bits,ordering:.relaxed)
+  }
+}
+
+private struct ChannelFilter {
+  var low:Float=0,high:Float=0
+}
+
+// Each queued track has its own filter history, level estimate and meters.
+final class StreamProcessor: @unchecked Sendable {
+  let sound:StreamSound
+  let frames=Atomic<Int>(0)
+  let input=Atomic<Float>(0)
+  let output=Atomic<Float>(0)
+  let peak=Atomic<Float>(0)
+  private var left=ChannelFilter(),right=ChannelFilter()
+  private var channels=0
+  private var rate:Float=48000,lo:Float=0,hi:Float=0
+  private var average:Float=0,weight:Float=0
+  private var bass:Float=1,mid:Float=1,treble:Float=1
+  init(_ sound:StreamSound){self.sound=sound}
+  func prepare(_ f:AudioStreamBasicDescription) {
+    channels=0
+    guard f.mFormatID==kAudioFormatLinearPCM,f.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+          f.mBitsPerChannel==32,(1...2).contains(f.mChannelsPerFrame),f.mSampleRate>0 else{return}
+    channels=Int(f.mChannelsPerFrame)
+    rate=Float(f.mSampleRate)
+    lo=1-exp(-2*Float.pi*240/rate)
+    hi=1-exp(-2*Float.pi*3600/rate)
+    reset()
+  }
+  func reset(){
+    left=ChannelFilter();right=ChannelFilter()
+    average=0;weight=0;bass=1;mid=1;treble=1
+  }
+  func render(_ list:UnsafeMutableAudioBufferListPointer,_ n:Int) {
+    guard n>0,channels>0,list.count==1 || list.count==channels else{return}
+    let step=list.count==1 ? channels:1
+    let count=n*step
+    guard Int(list[0].mDataByteSize)>=count*4,let a=list[0].mData?.assumingMemoryBound(to:Float.self) else{return}
+    var b=a
+    if channels==2 {
+      if step==2 {b=a+1}
+      else {
+        guard Int(list[1].mDataByteSize)>=n*4,let second=list[1].mData?.assumingMemoryBound(to:Float.self) else{return}
+        b=second
+      }
+    }
+    let bits=sound.settings.load(ordering:.relaxed)
+    var energy:Float=0
+    for i in 0..<n {
+      let x=a[i*step],y=b[i*step]
+      energy += x*x+y*y
+    }
+    energy /= Float(2*n)
+    let span=Float(n)/rate
+    if energy>0.00001 {
+      let alpha=1-exp(-span/5)
+      average += alpha*(energy-average)
+      weight += alpha*(1-weight)
+    }
+    // Gated RMS target -18 dBFS. Limit correction and ramp changes over time.
+    let norm:Float=bits&1==1 && weight>0.04 ? min(2,max(0.35,0.12589/sqrt(max(average/weight,0.000001)))):1
+    let boost=Float((bits>>1)&7)
+    func target(_ shift:Int)->Float {norm*pow(10,(Float((bits>>shift)&255)-12+boost)/20)}
+    let l=target(8),m=target(16),h=target(24)
+    let smooth:Float=1-exp(-1/(rate*(bits&1==1 ? 0.35:0.025)))
+    let enabled=bits != 0x0c0c0c00
+    var sum:Float=0,maximum:Float=0
+    func filter(_ x:Float,_ state:inout ChannelFilter)->Float {
+      state.low += lo*(x-state.low)
+      state.high += hi*(x-state.high)
+      if !enabled && abs(bass-1)+abs(mid-1)+abs(treble-1)<0.001 {return x}
+      let v=state.low*bass+(state.high-state.low)*mid+(x-state.high)*treble
+      // Soft knee above -1.5 dBFS. No lookahead or added playback delay.
+      let over=abs(v)-0.84
+      if over<=0 {return v}
+      return copysignf(0.84+0.14*tanhf(over/0.14),v)
+    }
+    for i in 0..<n {
+      bass += smooth*(l-bass);mid += smooth*(m-mid);treble += smooth*(h-treble)
+      let j=i*step
+      let x=filter(a[j],&left),y=channels==2 ? filter(b[j],&right):x
+      a[j]=x
+      if channels==2 {b[j]=y}
+      sum += x*x+y*y
+      maximum=max(maximum,abs(x),abs(y))
+    }
+    let alpha=1-exp(-span/0.35)
+    input.store(input.load(ordering:.relaxed)*(1-alpha)+energy*alpha,ordering:.relaxed)
+    output.store(output.load(ordering:.relaxed)*(1-alpha)+sum/Float(2*n)*alpha,ordering:.relaxed)
+    peak.store(max(peak.load(ordering:.relaxed),maximum),ordering:.relaxed)
+    frames.wrappingAdd(n,ordering:.relaxed)
+  }
+  @MainActor func attach(_ item:AVPlayerItem) async {
+    guard let track=try? await item.asset.loadTracks(withMediaType:.audio).first,!Task.isCancelled else{return}
+    var callbacks=MTAudioProcessingTapCallbacks(version:0,clientInfo:Unmanaged.passUnretained(self).toOpaque(),init:{_,info,storage in
+      storage.pointee=Unmanaged<StreamProcessor>.fromOpaque(info!).retain().toOpaque()
+    },finalize:{tap in
+      Unmanaged<StreamProcessor>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+    },prepare:{tap,_,format in
+      Unmanaged<StreamProcessor>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().prepare(format.pointee)
+    },unprepare:nil,process:{tap,n,_,buffers,written,flags in
+      written.pointee=0
+      guard MTAudioProcessingTapGetSourceAudio(tap,n,buffers,flags,nil,written)==noErr else{return}
+      let processor=Unmanaged<StreamProcessor>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
+      if flags.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0 {processor.reset()}
+      processor.render(UnsafeMutableAudioBufferListPointer(buffers),written.pointee)
+    })
+    var tap:MTAudioProcessingTap?
+    guard MTAudioProcessingTapCreate(nil,&callbacks,kMTAudioProcessingTapCreationFlag_PreEffects,&tap)==noErr,let tap else{return}
+    let params=AVMutableAudioMixInputParameters(track:track)
+    params.audioTapProcessor=tap
+    let mix=AVMutableAudioMix()
+    mix.inputParameters=[params]
+    item.audioMix=mix
   }
 }
