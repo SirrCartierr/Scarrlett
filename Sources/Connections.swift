@@ -1,7 +1,7 @@
 import SwiftUI
 
 @MainActor @Observable final class ConnectionHub {
-  let last = ListeningService(), brainz = ListeningService(), remote = RemoteControls()
+  let spotify = PlaylistBridge(), brainz = ListeningService(), remote = RemoteControls()
   var options = PresenceOptions() {
     didSet { defaults?.set(try? JSONEncoder().encode(options), forKey: "discord137") }
   }
@@ -14,7 +14,7 @@ import SwiftUI
       (try? JSONDecoder().decode(
         PresenceOptions.self, from: defaults?.data(forKey: "discord137") ?? Data()))
       ?? PresenceOptions()
-    last.start(player, "lastfm")
+    spotify.start(player)
     brainz.start(player, "listenbrainz")
     remote.player = player
     let worker = Task { await presence(player) }
@@ -23,12 +23,11 @@ import SwiftUI
       remote.publish()
       let position = remote.onPhone ? remote.phoneTime : player.time
       let playing = remote.onPhone ? remote.phonePlaying : player.playing
-      last.poll(player, position, playing)
       brainz.poll(player, position, playing)
       try? await Task.sleep(for: .milliseconds(500))
     }
     worker.cancel()
-    last.stop()
+    spotify.task?.cancel()
     brainz.stop()
     remote.setDeck(false)
     remote.setPhone(false)
@@ -91,88 +90,92 @@ struct ConnectionsView: View {
     VStack(alignment: .leading, spacing: 12) {
       switch item {
       case .listens:
-        ServiceForm(model: hub.last, isLast: true)
+        SpotifyForm(model: hub.spotify, p: p)
         Divider()
-        ServiceForm(model: hub.brainz, isLast: false)
+        ServiceForm(model: hub.brainz)
       case .remote: DeviceForm(model: hub.remote)
       default: DiscordForm(hub: hub, p: p)
       }
-    }.textFieldStyle(.roundedBorder).toggleStyle(.switch).buttonStyle(.bordered)
+    }.textFieldStyle(.roundedBorder).toggleStyle(.switch).buttonStyle(ConnectionButton())
+      .environment(\.colorScheme, .dark).foregroundStyle(.white)
   }
 }
 private struct ServiceForm: View {
-  let model: ListeningService, isLast: Bool
-  @State private var key = ""
-  @State private var secret = ""
+  let model: ListeningService
   @State private var token = ""
   @State private var server = ""
   @State private var confirm = false
   private var endpoint: String? { try? ListenAccount.endpoint(server) }
   private func connect() {
-    if isLast {
-      model.connect(ListenAccount(key: key, secret: secret))
-    } else if let endpoint {
+    if let endpoint {
       model.connect(ListenAccount(token: token, server: endpoint))
     }
   }
   var body: some View {
     HStack {
-      Text(isLast ? "Last.fm" : "ListenBrainz").font(.headline)
+      Text("ListenBrainz").font(.headline)
       Spacer()
       if model.busy { ProgressView().controlSize(.small) }
       if model.user.isEmpty {
-        if model.awaiting { Button("Cancel") { model.disconnect() } }
-        Button(model.awaiting ? "Finish sign-in" : "Connect") {
-          if !isLast && !server.isEmpty { confirm = true } else { connect() }
-        }.disabled(
-          model.busy
-            || (!model.awaiting
-              && (isLast ? key.isEmpty || secret.isEmpty : token.isEmpty || endpoint == nil))
-        )
+
+        Button("Sign in") {
+          model.connect(ListenAccount(server: "https://api.listenbrainz.org")) {
+            try await Grant.login(spotify: false)
+          }
+        }.disabled(model.busy)
       } else {
         Button("Disconnect") { model.disconnect() }
       }
     }
     Text("Share current playback and listening history with this service.").font(.callout)
       .foregroundStyle(.secondary)
-    if model.user.isEmpty && !model.awaiting {
-      if isLast {
-        SecureField("API key", text: $key)
-        SecureField("Shared secret", text: $secret)
-        Link(
-          "My Last.fm applications", destination: URL(string: "https://www.last.fm/api/accounts")!
-        ).buttonStyle(.plain).foregroundStyle(.tint).underline()
-        Link(
-          "Create an API account",
-          destination: URL(string: "https://www.last.fm/api/account/create")!
-        ).buttonStyle(.plain).foregroundStyle(.tint).underline()
-      } else {
-        SecureField("User token", text: $token)
-        Link(
-          "Get your ListenBrainz token",
-          destination: URL(string: "https://listenbrainz.org/settings/")!
-        ).buttonStyle(.plain).foregroundStyle(.tint).underline()
-        TextField("Server · leave blank for ListenBrainz", text: $server).onChange(of: server) {
-          token = ""
-        }
-        Text("Changing servers clears the token.").font(.caption).foregroundStyle(.secondary)
-          .alert("Send token to this server?", isPresented: $confirm) {
-            Button("Connect") { connect() }
-            Button("Cancel", role: .cancel) {}
-          } message: {
-            Text(endpoint ?? "")
+
+    if model.user.isEmpty {
+      DisclosureGroup("Use a token or custom server") {
+        VStack(alignment: .leading, spacing: 10) {
+          SecureField("User token", text: $token)
+          Link(
+            "Get your ListenBrainz token",
+            destination: URL(string: "https://listenbrainz.org/settings/")!
+          ).buttonStyle(.plain).foregroundStyle(.tint).underline()
+          TextField("Server · leave blank for ListenBrainz", text: $server).onChange(of: server) {
+            token = ""
           }
+          Text("Changing servers clears the token.").font(.caption).foregroundStyle(.secondary)
+            .alert("Send token to this server?", isPresented: $confirm) {
+              Button("Connect") { connect() }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(endpoint ?? "")
+            }
+
+          Button("Connect") { if server.isEmpty { connect() } else { confirm = true } }.disabled(
+            model.busy || token.isEmpty || endpoint == nil)
+        }.padding(.top, 8)
       }
     } else if !model.user.isEmpty {
       Label(model.user, systemImage: "checkmark.circle")
+      if model.browserLogin {
+        Button("Sign in again") { model.renew() }.disabled(model.busy)
+      } else if model.canRefresh {
+        DisclosureGroup("Update token") {
+          HStack {
+            SecureField("Replacement user token", text: $token)
+            Button("Update token") {
+              model.renew(token)
+              token = ""
+            }.disabled(token.isEmpty || model.busy)
+          }
+        }
+      }
     }
     if !model.status.isEmpty {
       Text(LocalizedStringKey(model.status)).font(.callout)
-      if !model.user.isEmpty { Button("Retry") { model.retryNow() } }
+      if !model.user.isEmpty && model.status.contains("queued") {
+        Button("Retry") { model.retryNow() }
+      }
     }
     Color.clear.frame(height: 0).onChange(of: model.user) {
-      key = ""
-      secret = ""
       token = ""
     }
   }
@@ -241,106 +244,193 @@ private struct DiscordForm: View {
     Toggle("Show when paused", isOn: $hub.options.paused)
     Toggle("Hide details", isOn: $hub.options.hidden)
     Divider()
-    PresencePreview(p: p, o: hub.options)
-    Divider()
-    VStack(alignment: .leading, spacing: 10) {
-      Text("Discord status").font(.headline)
-      choice("Status text", $hub.options.status, ["Line 1", "Line 2", "App name"])
-      Text("App name follows the registered Discord application.").foregroundStyle(.secondary)
-      Divider()
-      Text("Discord card").font(.headline)
-      let fields = ["Song title", "Artist", "Album", "None"]
-      HStack {
-        choice("Line 1", $hub.options.line1, fields)
-        link($hub.options.link1)
-      }
-      HStack {
-        choice("Line 2", $hub.options.line2, fields)
-        link($hub.options.link2)
-      }
-      HStack {
-        Toggle("Album art", isOn: $hub.options.art)
-        link($hub.options.artLink).disabled(!hub.options.art)
-      }
-      choice("Badge", $hub.options.badge, ["None", "App icon", "Artist photo"]).disabled(
-        !hub.options.art)
-      choice("Line 3", $hub.options.line3, fields).disabled(!hub.options.art)
-      Toggle("Time", isOn: $hub.options.time)
-      Divider()
-      Text("Discord buttons").font(.headline)
-      Toggle("Buttons", isOn: $hub.options.buttons)
-      let buttons = ["Song", "Album", "Artist", "None"]
-      choice("First button", $hub.options.first, buttons).disabled(!hub.options.buttons)
-      choice("Second button", $hub.options.second, buttons).disabled(!hub.options.buttons)
-      Text("Only other viewers see available links.").foregroundStyle(.secondary)
-    }.disabled(hub.options.hidden)
+    PresencePreview(hub: hub, p: p)
+    if !hub.options.hidden {
+      VStack(alignment: .leading, spacing: 12) {
+        Label("Discord card", systemImage: "rectangle.stack").font(.headline)
+        choice("Status text", $hub.options.status, ["Line 1", "Line 2", "App name"])
+        Text("App name follows the registered Discord application.").font(.caption).foregroundStyle(
+          .secondary)
+        Divider()
+        let fields = ["Song title", "Artist", "Album", "None"]
+        choice("Line 1", $hub.options.line1, fields, $hub.options.link1)
+        choice("Line 2", $hub.options.line2, fields, $hub.options.link2)
+        HStack {
+          Text("Album art")
+          Spacer()
+          link($hub.options.artLink).disabled(!hub.options.art)
+          Toggle("Album art", isOn: $hub.options.art).labelsHidden()
+        }
+        if hub.options.art {
+          choice("Line 3", $hub.options.line3, fields)
+          choice("Badge", $hub.options.badge, ["None", "App icon", "Artist photo"])
+        }
+        HStack {
+          Text("Time")
+          Spacer()
+          Toggle("Time", isOn: $hub.options.time).labelsHidden()
+        }
+      }.padding(16).connectionPanel()
+      VStack(alignment: .leading, spacing: 12) {
+        Toggle(isOn: $hub.options.buttons) {
+          Label("Discord buttons", systemImage: "link").font(.headline)
+        }
+        if hub.options.buttons {
+          let actions = ["Song", "Album", "Artist", "None"]
+          choice("First button", $hub.options.first, actions)
+          choice("Second button", $hub.options.second, actions)
+          Text("Only other viewers see available links.").font(.caption).foregroundStyle(.secondary)
+        }
+      }.padding(16).connectionPanel()
+    }
   }
-  func link(_ binding: Binding<Bool>) -> some View {
-    Toggle("Link", systemImage: "link", isOn: binding).toggleStyle(.button).labelsHidden().help(
+  func link(_ value: Binding<Bool>) -> some View {
+    Button {
+      value.wrappedValue.toggle()
+    } label: {
+      Image(systemName: "link").foregroundStyle(
+        value.wrappedValue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+    }.accessibilityLabel("Link").accessibilityValue(value.wrappedValue ? "On" : "Off").help(
       "Link to YouTube Music")
   }
-  func choice(_ label: LocalizedStringKey, _ binding: Binding<String>, _ values: [String])
-    -> some View
-  {
-    Picker(label, selection: binding) {
-      ForEach(values, id: \.self) { value in Text(LocalizedStringKey(value)).tag(value) }
+  func choice(
+    _ title: LocalizedStringKey, _ selected: Binding<String>, _ values: [String],
+    _ linked: Binding<Bool>? = nil
+  ) -> some View {
+    HStack {
+      Text(title)
+      Spacer()
+      if let linked { link(linked).disabled(selected.wrappedValue == "None") }
+      Menu {
+        ForEach(values, id: \.self) { value in
+          Button {
+            selected.wrappedValue = value
+          } label: {
+            if value == selected.wrappedValue {
+              Label(LocalizedStringKey(value), systemImage: "checkmark")
+            } else {
+              Text(LocalizedStringKey(value))
+            }
+          }
+        }
+      } label: {
+        Text(LocalizedStringKey(selected.wrappedValue)).frame(
+          maxWidth: .infinity, alignment: .leading)
+      }.menuStyle(.borderlessButton).frame(width: 120).padding(.horizontal, 10).padding(
+        .vertical, 5
+      ).background(.white.opacity(0.09), in: .rect(cornerRadius: 9)).accessibilityLabel(title)
     }
   }
 }
 private struct PresencePreview: View {
-  let p: Player, o: PresenceOptions
+  let hub: ConnectionHub, p: Player
+  var card: PresenceCard {
+    var c = PresenceCard(p, hub.options)
+    if hub.remote.onPhone {
+      c.position = hub.remote.phoneTime
+      c.playing = hub.remote.phonePlaying
+    }
+    return c
+  }
   var body: some View {
-    let card = PresenceCard(p, o)
-    HStack {
-      Text("Local preview").bold()
-      Spacer()
-      Text(p.playing ? "Playing" : "Paused")
-    }
-    if !o.enabled || card.payload() == nil { Text("Activity hidden").foregroundStyle(.secondary) }
-    ViewThatFits {
-      HStack(alignment: .top) {
-        profile(card).frame(width: 250)
-        member(card).frame(width: 170)
+    let c = card
+    let o = hub.options
+    let tint = Color(rgb: p.accent)
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Label("Local preview", systemImage: "waveform").font(.headline)
+        Spacer()
+        Text(c.payload() == nil ? "Activity hidden" : c.playing ? "Playing" : "Paused").font(
+          .caption.weight(.medium)
+        ).foregroundStyle(.secondary)
       }
-      VStack(alignment: .leading) {
-        profile(card)
-        member(card)
-      }
-    }
-  }
-  func profile(_ card: PresenceCard) -> some View {
-    VStack(alignment: .leading) {
-      Text("Profile card").font(.caption)
-      Text("Listening to Scarrlett").bold()
-      if !o.hidden {
+      if c.song == nil || o.hidden {
+        Label("Listening to Scarrlett", systemImage: "headphones").font(.title3.bold())
+      } else {
+        HStack(spacing: 14) {
+          if o.art {
+            Group {
+              if let cover = p.cover {
+                Image(nsImage: cover).resizable().scaledToFill()
+              } else {
+                Image(systemName: "music.note").font(.largeTitle)
+              }
+            }.frame(width: 72, height: 72).background(.thinMaterial).clipShape(
+              .rect(cornerRadius: 14)
+            )
+            .overlay(alignment: .bottomTrailing) {
+              if o.badge == "App icon" {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 26, height: 26)
+              } else if o.badge == "Artist photo", let image = c.artistImage {
+                AsyncImage(url: URL(string: image)) { i in
+                  i.resizable().scaledToFill()
+                } placeholder: {
+                  Color.clear
+                }.frame(width: 24, height: 24).clipShape(Circle())
+              }
+            }
+          }
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Listening to Scarrlett").font(.caption.weight(.medium)).foregroundStyle(
+              .secondary)
+            if !c.text(o.line1).isEmpty {
+              Text(c.text(o.line1)).font(.system(.title3, design: .rounded, weight: .bold))
+            }
+            if !c.text(o.line2).isEmpty { Text(c.text(o.line2)).font(.body) }
+            if o.art && !c.text(o.line3).isEmpty {
+              Text(c.text(o.line3)).font(.caption).foregroundStyle(.secondary)
+            }
+          }.lineLimit(1)
+        }
+        if o.time && c.playing && c.duration > 0 {
+          ProgressView(value: min(1, max(0, c.position / c.duration))).tint(tint)
+        }
+        if !c.actions.isEmpty {
+          ViewThatFits {
+            HStack { actions(c) }
+            VStack { actions(c) }
+          }
+        }
+        Divider()
         HStack {
-          if o.art, let image = p.cover {
-            Image(nsImage: image).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(
-              .rect(cornerRadius: 9))
-          }
-          VStack(alignment: .leading) {
-            Text(card.text(o.line1)).bold()
-            Text(card.text(o.line2))
-            if o.art { Text(card.text(o.line3)) }
-          }
-        }
-        if o.time && p.playing && p.duration > 0 {
-          ProgressView(value: min(1, max(0, p.time / p.duration)))
-        }
-        ForEach(card.actions.indices, id: \.self) { i in
-          Text(card.actions[i]["label"] ?? "").font(.caption).padding(6).crystal()
-        }
+          Text("Member list").foregroundStyle(.secondary)
+          Spacer()
+          Label(
+            o.status == "App name" ? "Scarrlett" : c.text(o.status == "Line 1" ? o.line1 : o.line2),
+            systemImage: "music.note"
+          ).lineLimit(1)
+        }.font(.caption)
       }
-    }.lineLimit(1).padding(12).frame(maxWidth: .infinity, alignment: .leading).crystal()
+    }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(
+      LinearGradient(
+        colors: [tint.opacity(0.20), tint.opacity(0.025)], startPoint: .topLeading,
+        endPoint: .bottomTrailing), in: .rect(cornerRadius: 18)
+    ).connectionPanel()
   }
-  func member(_ card: PresenceCard) -> some View {
-    VStack(alignment: .leading) {
-      Text("Member list").font(.caption)
-      Label(
-        o.hidden || o.status == "App name"
-          ? "Scarrlett" : card.text(o.status == "Line 1" ? o.line1 : o.line2),
-        systemImage: "music.note")
+  func actions(_ c: PresenceCard) -> some View {
+    ForEach(c.actions.indices, id: \.self) { i in
+      Text(c.actions[i]["label"] ?? "").font(.caption.bold()).fixedSize().padding(.horizontal, 12)
+        .padding(.vertical, 7).background(.thinMaterial, in: Capsule())
     }
-    .padding(12).frame(maxWidth: .infinity, alignment: .leading).crystal()
+  }
+}
+
+struct ConnectionButton: ButtonStyle {
+  @Environment(\.isEnabled) var enabled
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.callout.weight(.semibold)).foregroundStyle(.white).padding(
+      .horizontal, 12
+    ).padding(.vertical, 6).background(
+      .white.opacity(configuration.isPressed ? 0.25 : 0.12), in: Capsule()
+    ).opacity(enabled ? 1 : 0.5)
+  }
+}
+extension View {
+  fileprivate func connectionPanel() -> some View {
+    self.background(.white.opacity(0.045), in: .rect(cornerRadius: 18)).glassEffect(
+      .regular, in: .rect(cornerRadius: 18)
+    ).overlay {
+      RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false)
+    }
   }
 }

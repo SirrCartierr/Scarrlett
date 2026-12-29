@@ -1,16 +1,24 @@
-# Connections and color in Scarrlett 1.3.7
+# Connections and color in Scarrlett 1.3.8
 
 Press ⌘, and choose **Connections** below Account & Sync. All sharing starts off. For each service, use the account you want to receive your activity. Keep secrets in the app’s secure fields. Never paste them into issues, chat or a public repository.
 
-### Last.fm
+### Spotify
 
-Open [My API accounts](https://www.last.fm/api/accounts) and sign in. If you have no application, [register one](https://www.last.fm/api/account/create) for personal desktop scrobbling. Copy its API key and shared secret to the two fields. Choose Connect, approve access in the browser and choose Finish sign-in. Look for your username and check your Last.fm recent tracks after a qualifying play. Disconnect removes the local session.
+Choose Connect and approve access in your browser. [Spotify Personal access](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) covers the Premium app owner and up to five invited accounts.
+
+- **From Spotify** lists playlists you own. Select one and choose Import to Scarrlett.
+- **To Spotify** searches Spotify for the songs in a Scarrlett playlist and creates a new private playlist. Check the result before repeating an interrupted export.
+- **Import JSON** works without an invitation. Request your account data from [Spotify](https://www.spotify.com/account/privacy/), extract the archive, choose a Playlist JSON file and select a playlist to import.
+
+Import searches YouTube Music using song titles and artists. Only matching tracks are copied. Versions can differ and unavailable tracks are skipped. Neither direction transfers audio. The source playlist stays intact.
 
 ### ListenBrainz
 
-Sign in with MusicBrainz and open [ListenBrainz settings](https://listenbrainz.org/settings/). Copy the user token. Leave Server blank for the official service. For a compatible installation, set the HTTPS server origin first, without the /1 path. Paste a token issued by that server and confirm the destination. The app checks the [token validation endpoint](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) before saving.
+Choose Sign in and approve Scarrlett on MetaBrainz. Verify your email if prompted. If authorization expires, choose Sign in again with the same account to preserve pending listens. Existing personal tokens still work.
 
-Both services receive Now Playing and eligible listens. The local meter counts advancing playback, skips pauses and large seeks, and queues a listen after half the duration or four minutes, whichever comes first, for tracks longer than 30 seconds. Failed submissions retry every minute. A server that accepts a request but loses its acknowledgement can still receive a retry.
+For manual setup, expand Use a token or custom server. Sign in with MusicBrainz and open [ListenBrainz settings](https://listenbrainz.org/settings/). Copy the user token. Leave Server blank for the official service. For a compatible installation, set the HTTPS server origin first, without the /1 path. Paste a token issued by that server and confirm the destination. The app checks the [token validation endpoint](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) before saving.
+
+ListenBrainz receives Now Playing and eligible listens. The local meter counts advancing playback, skips pauses and large seeks, and queues a listen after half the duration or four minutes, whichever comes first, for tracks longer than 30 seconds. Failed submissions retry every minute. A server that accepts a request but loses its acknowledgement can still receive a retry.
 
 ### Discord
 
@@ -35,7 +43,7 @@ Choose Follow artwork, Scarrlett Red or Custom. Follow artwork recalculates the 
 ### Verification
 
 - Mac build, local upgrade, embedded Settings, layout checks and synthetic playback controls passed.
-- Last.fm and ListenBrainz passed simulated submission tests. The live endpoints rejected deliberately invalid credentials. Account sign-in and submission still require a consenting account.
+- Live Spotify authorization, private playlist creation, readback and MetaBrainz sign-in passed. ListenBrainz submissions were simulated for this release.
 - Discord passed local socket handshake, update, clear and privacy tests. Real profile publication remains unverified.
 - Stream Deck passed a local connection, approval and volume test. Hardware and the Elgato host remain unverified.
 - The unsigned iPhone app built against the iOS SDK. Physical pairing and audio transfer remain unverified.

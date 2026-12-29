@@ -128,7 +128,6 @@
 "Finish sign-in" = "Finish sign-in";
 "API key" = "API key";
 "Shared secret" = "Shared secret";
-"My Last.fm applications" = "My Last.fm applications";
 "Create an API account" = "Create an API account";
 "User token" = "User token";
 "Get your ListenBrainz token" = "Get your ListenBrainz token";
@@ -186,3 +185,16 @@
 "Approve in your browser, then finish here." = "Approve in your browser, then finish here.";
 "Could not verify. Check authorization and retry." = "Could not verify. Check authorization and retry.";
 "Listen queued. Retrying in one minute." = "Listen queued. Retrying in one minute.";
+"Sign in" = "Sign in";
+"Sign in again" = "Sign in again";
+"Use a token or custom server" = "Use a token or custom server";
+"Import JSON…" = "Import JSON…";
+"Get account data" = "Get account data";
+"Choose a playlist" = "Choose a playlist";
+"From Spotify" = "From Spotify";
+"To Spotify" = "To Spotify";
+"From file" = "From file";
+"Export to Spotify" = "Export to Spotify";
+"Import to Scarrlett" = "Import to Scarrlett";
+"Transfer" = "Transfer";
+"Direct access is limited to invited accounts. Anyone can import a Spotify playlist JSON file." = "Direct access is limited to invited accounts. Anyone can import a Spotify playlist JSON file.";

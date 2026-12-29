@@ -58,6 +58,7 @@ import SwiftUI
     let session=Accounts(guest:p)
     let deck=Deck(p:p,accounts:session).environment(ConnectionHub())
     session.selectSettings(.connections)
+    try shot("discord138",ConnectionsView(p:p,item:.presence).environment(ConnectionHub()).padding().background(Color.black),440,1130)
     for w in [750,1060] {try shot("connections-"+String(w),deck,Double(w),w==750 ? 520:686)}
     for (name,rgb) in [("warm",0xe18771),("cool",0x719fe1),("fallback",0xf07b70)] {p.accent=rgb;try shot(name,deck)}
     p.accent=0xf07b70

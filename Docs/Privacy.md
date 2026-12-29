@@ -31,8 +31,10 @@ Remove individual items from your library and sync the changes. The server retai
 
 With automatic checks enabled the app contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.
 
-## Optional connections in 1.3.7
+## Optional connections in 1.3.8
 
-Connecting Last.fm or ListenBrainz shares current and eligible past plays, including track metadata and timestamps, with the selected service. A custom ListenBrainz server receives the token you enter. Session credentials are stored per profile in the Mac Keychain. Pending listens stay in local profile preferences until accepted or disconnected. Disconnect clears the local queue and credentials. Previously submitted activity stays with the service.
+Spotify authorization grants read access to private playlists and permission to modify private playlists. Scarrlett creates new private playlists on export. Imports send titles and artists to YouTube Music for matching. Exports send those fields to Spotify. JSON files are parsed locally. Imported playlists follow your library sync settings. Disconnect removes local Spotify credentials. Revoke access separately in Spotify account settings.
+
+Connecting ListenBrainz shares current and eligible past plays, including track metadata and timestamps, with the selected service. A custom ListenBrainz server receives the token you enter. Session credentials are stored per profile in the Mac Keychain. Pending listens stay in local profile preferences until accepted or disconnected. Disconnect clears the local queue and credentials. Previously submitted activity stays with the service.
 
 Discord activity can expose track details, public links, cover URLs and progress to other people. Hide details sends generic listening activity. Disable Rich Presence to close the session. The Stream Deck bridge accepts approved loopback controls and reports playback and volume. Scarrlett Link uses an encrypted nearby session with a paired iPhone and sends titles, artist, artwork addresses, progress and upcoming titles. The iPhone may load cover images from their hosts. Pairing expires on disconnect. Accent settings travel with saved styles. Service credentials and device pairing stay local.

@@ -3,6 +3,19 @@ import SwiftUI
 
 @main @MainActor struct ConnectionChecks {
   static func main() async throws {
+    let file = Data(
+      #"{"playlists":[{"name":"Sample","items":[{"track":{"trackName":"Fixture","artistName":"Test"}},{"episode":{}}]}]}"#
+        .utf8)
+    let imported = try TransferList.archive(file)
+    precondition(imported.count == 1 && imported[0].tracks.count == 1)
+    let request = "GET /spotify?code=test&state=match HTTP/1.1\r\n\r\n"
+    precondition(LoginCallback.parse(request, path: "spotify", state: "wrong") == nil)
+    precondition(LoginCallback.parse(request, path: "spotify", state: "match") == "test")
+    precondition(
+      LoginCallback.parse(
+        "POST /brainz HTTP/1.1\r\n\r\nstate=match&access_token=abc%2Bdef", path: "brainz",
+        state: "match") == "abc+def")
+    print("PASS Spotify playlist file and both callback formats, rejected wrong state")
     URLProtocol.registerClass(MockListenTransport.self)
     let name = UUID().uuidString
     let d = UserDefaults(suiteName: name)!
@@ -13,15 +26,13 @@ import SwiftUI
     let brainz = ListenAccount(token: "fixture", server: "https://mock.invalid")
     let user = try await brainz.verify()
     precondition(user == "test")
-    let pending = try await ListenAccount(key: "key", secret: "privateKey").authorize()
-    let last = try await pending.authorize()
-    for account in [brainz, last] {
+    for account in [brainz] {
       try await account.submit(item, live: true)
       try await account.submit(item, live: false)
     }
     URLProtocol.unregisterClass(MockListenTransport.self)
     print(
-      "PASS simulated Last.fm authorization, ListenBrainz token check and both submission formats")
+      "PASS simulated ListenBrainz token check and both submission formats")
     let id = UUID()
     var meter = PlayMeter()
     precondition(meter.sample(id, song, 0, true, 0).0 != nil)
@@ -143,20 +154,7 @@ final class MockListenTransport: URLProtocol, @unchecked Sendable {
         response = #"{"status":"ok"}"#
       }
     } else {
-      precondition(
-        u.host == "ws.audioscrobbler.com" && body.contains("api_sig=")
-          && !body.contains("privateKey"))
-      if body.contains("getToken") {
-        response = #"{"token":"temporary"}"#
-      } else if body.contains("getSession") {
-        response = #"{"session":{"name":"test","key":"session"}}"#
-      } else if body.contains("scrobble") {
-        precondition(body.contains("timestamp=") && body.contains("sk=session"))
-        response = #"{"scrobbles":{"@attr":{"accepted":1}}}"#
-      } else {
-        precondition(body.contains("updateNowPlaying"))
-        response = "{}"
-      }
+      preconditionFailure()
     }
     client?.urlProtocol(
       self,

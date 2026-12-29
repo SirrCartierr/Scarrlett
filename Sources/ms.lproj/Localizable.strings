@@ -128,7 +128,6 @@
 "Finish sign-in" = "Selesaikan log masuk";
 "API key" = "Kunci API";
 "Shared secret" = "Rahsia bersama";
-"My Last.fm applications" = "Aplikasi Last.fm saya";
 "Create an API account" = "Cipta akaun API";
 "User token" = "Token pengguna";
 "Get your ListenBrainz token" = "Dapatkan token ListenBrainz anda";
@@ -186,3 +185,16 @@
 "Approve in your browser, then finish here." = "Luluskan dalam pelayar, kemudian selesai di sini.";
 "Could not verify. Check authorization and retry." = "Pengesahan gagal. Semak kebenaran dan cuba lagi.";
 "Listen queued. Retrying in one minute." = "Rekod dalam giliran. Cuba semula dalam satu minit.";
+"Sign in" = "Log masuk";
+"Sign in again" = "Log masuk semula";
+"Use a token or custom server" = "Gunakan token atau pelayan tersuai";
+"Import JSON…" = "Import JSON…";
+"Get account data" = "Dapatkan data akaun";
+"Choose a playlist" = "Pilih senarai main";
+"From Spotify" = "Dari Spotify";
+"To Spotify" = "Ke Spotify";
+"From file" = "Dari fail";
+"Export to Spotify" = "Eksport ke Spotify";
+"Import to Scarrlett" = "Import ke Scarrlett";
+"Transfer" = "Pindahkan";
+"Direct access is limited to invited accounts. Anyone can import a Spotify playlist JSON file." = "Akses langsung terhad kepada akaun yang dijemput. Sesiapa sahaja boleh mengimport fail JSON senarai main Spotify.";

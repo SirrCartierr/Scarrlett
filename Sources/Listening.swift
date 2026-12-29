@@ -35,17 +35,16 @@ struct PlayMeter {
   }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
-    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URL,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
     completionHandler: @escaping @Sendable (URLRequest?) -> Void
   ) { completionHandler(nil) }
 }
 
 struct ListenAccount: Codable, Sendable {
-  var key = ""
-  var secret = ""
+  var session: Bool?
   var token = ""
   var server = ""
   var name = ""
@@ -57,24 +56,48 @@ struct ListenAccount: Codable, Sendable {
     else { throw URLError(.badURL) }
     return address.hasSuffix("/") ? String(address.dropLast()) : address
   }
-  private func request(_ url: String, body: Data? = nil, last: Bool = false) async throws
+  private func request(_ url: String, body: Data? = nil) async throws
     -> [String: Any]
   {
     guard let address = URL(string: url) else { throw URLError(.badURL) }
     var r = URLRequest(
-      url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+      url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    r.setValue(
+      "Scarrlett/1.3.8 (https://github.com/SirrCartierr/Scarrlett)",
+      forHTTPHeaderField: "User-Agent")
     r.httpShouldHandleCookies = false
-    if !last { r.setValue("Token " + token, forHTTPHeaderField: "Authorization") }
+    r.setValue("Token " + token, forHTTPHeaderField: "Authorization")
     if let body {
       r.httpMethod = "POST"
       r.httpBody = body
       r.setValue(
-        last ? "application/x-www-form-urlencoded" : "application/json",
+        "application/json",
         forHTTPHeaderField: "Content-Type")
     }
     try Task.checkCancellation()
     let (data, res) = try await URLSession.shared.data(for: r, delegate: NoRedirect())
-    guard let h = res as? HTTPURLResponse, (200..<300).contains(h.statusCode),
+    guard let h = res as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    guard (200..<300).contains(h.statusCode) else {
+      let message =
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+      let allowed = [
+        "Invalid authorization token.", "You need to provide an Authorization header.",
+        "Insufficient scope.", "Provided Authorization header is invalid.", "Invalid access token.",
+      ]
+      let detail = message?.lowercased() ?? ""
+      let hint: String
+      if detail.contains("email") || detail.contains("e-mail") {
+        hint = "Verify your email in MetaBrainz, then sign in to ListenBrainz again."
+      } else if detail.contains("paus") {
+        hint = "ListenBrainz has paused incoming listens. Resume them in your account settings."
+      } else {
+        hint = allowed.first(where: { $0 == message }) ?? "Server rejected the request."
+      }
+      throw NSError(
+        domain: "Scarrlett.HTTP", code: h.statusCode,
+        userInfo: ["reason": hint])
+    }
+    guard
       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       json["error"] == nil
     else { throw URLError(.badServerResponse) }
@@ -87,63 +110,24 @@ struct ListenAccount: Codable, Sendable {
     }
     return user
   }
-  private func last(_ method: String, _ params: [String: String]) async throws -> [String: Any] {
-    var fields = params
-    fields["method"] = method
-    fields["api_key"] = key
-    let input = fields.keys.sorted().map { $0 + fields[$0]! }.joined() + secret
-    fields["api_sig"] = Insecure.MD5.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }
-      .joined()
-    fields["format"] = "json"
-    let form = fields.map {
-      $0.key + "=" + ($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-    }.joined(separator: "&")
-    return try await request(
-      "https://ws.audioscrobbler.com/2.0/", body: Data(form.utf8), last: true)
-  }
-  func authorize() async throws -> Self {
-    var copy = self
-    if token.isEmpty {
-      guard let t = try await last("auth.getToken", [:])["token"] as? String else {
-        throw URLError(.cannotParseResponse)
-      }
-      copy.token = t
-    } else {
-      guard
-        let session = try await last("auth.getSession", ["token": token])["session"]
-          as? [String: Any],
-        let k = session["key"] as? String, let n = session["name"] as? String
-      else { throw URLError(.userAuthenticationRequired) }
-      copy.name = n
-      copy.token = k
-    }
-    return copy
-  }
   func submit(_ item: Listen, live: Bool) async throws {
     let s = item.song
-    if server.isEmpty {
-      var fields = ["artist": s.artist, "track": s.title, "sk": token]
-      if !s.album.isEmpty { fields["album"] = s.album }
-      if !live { fields["timestamp"] = String(item.start) }
-      let result = try await last(live ? "track.updateNowPlaying" : "track.scrobble", fields)
-      if !live {
-        let attrs = (result["scrobbles"] as? [String: Any])?["@attr"] as? [String: Any]
-        guard String(describing: attrs?["accepted"] ?? "") == "1" else {
-          throw URLError(.badServerResponse)
-        }
-      }
-    } else {
-      var metadata = ["artist_name": s.artist, "track_name": s.title]
-      if !s.album.isEmpty { metadata["release_name"] = s.album }
-      var entry: [String: Any] = ["track_metadata": metadata]
-      if !live { entry["listened_at"] = item.start }
-      let payload: [String: Any] = [
-        "listen_type": live ? "playing_now" : "single", "payload": [entry],
-      ]
-      let result = try await request(
-        server + "/1/submit-listens", body: JSONSerialization.data(withJSONObject: payload))
-      guard result["status"] as? String == "ok" else { throw URLError(.badServerResponse) }
-    }
+    var metadata: [String: Any] = [
+      "artist_name": s.artist, "track_name": s.title,
+      "additional_info": [
+        "media_player": "Scarrlett", "submission_client": "Scarrlett",
+        "submission_client_version": "1.3.8",
+      ],
+    ]
+    if !s.album.isEmpty { metadata["release_name"] = s.album }
+    var entry: [String: Any] = ["track_metadata": metadata]
+    if !live { entry["listened_at"] = item.start }
+    let payload: [String: Any] = [
+      "listen_type": live ? "playing_now" : "single", "payload": [entry],
+    ]
+    let result = try await request(
+      server + "/1/submit-listens", body: JSONSerialization.data(withJSONObject: payload))
+    guard result["status"] as? String == "ok" else { throw URLError(.badServerResponse) }
   }
 }
 
@@ -152,7 +136,6 @@ struct ListenAccount: Codable, Sendable {
   var user = ""
   var busy = false
   private var account: ListenAccount?
-  private var pending: ListenAccount?
   private var defaults: UserDefaults?
   private var identifier = ""
   private var auth: Task<Void, Never>?
@@ -160,7 +143,6 @@ struct ListenAccount: Codable, Sendable {
   private var live: Task<Void, Never>?
   private var meter = PlayMeter()
   private var retry = 0.0
-  var awaiting: Bool { pending != nil }
   private var queue: [Listen] {
     get {
       (try? JSONDecoder().decode([Listen].self, from: defaults?.data(forKey: identifier) ?? Data()))
@@ -191,30 +173,57 @@ struct ListenAccount: Codable, Sendable {
       status = "Keychain unavailable. Reconnect to continue."
     }
   }
-  func connect(_ input: ListenAccount) {
-    guard !busy, account == nil else { return }
+  var browserLogin: Bool { account?.session != nil }
+  var canRefresh: Bool { account?.server == "https://api.listenbrainz.org" }
+  func renew(_ value: String? = nil) {
+    guard var replacement = account, canRefresh, !busy else { return }
+    replacement.session = nil
+    if let value { replacement.token = value.trimmingCharacters(in: .whitespacesAndNewlines) }
     busy = true
-    status = ""
-    let draft = pending ?? input
     auth = Task {
       defer { busy = false }
       do {
-        var result = draft
-        if draft.server.isEmpty {
-          result = try await draft.authorize()
-          try Task.checkCancellation()
-          if result.name.isEmpty {
-            pending = result
-            var u = URLComponents(string: "https://www.last.fm/api/auth/")!
-            u.queryItems = [
-              .init(name: "api_key", value: result.key), .init(name: "token", value: result.token),
-            ]
-            if let url = u.url { NSWorkspace.shared.open(url) }
-            status = "Approve in your browser, then finish here."
-            return
-          }
+        let verified: String
+        if value == nil {
+          let grant = try await Grant.login(spotify: false)
+          verified = try await grant.identity()
+          replacement.session = true
+          replacement.token = grant.access
         } else {
-          result.name = try await draft.verify()
+          verified = try await replacement.verify()
+        }
+        try Task.checkCancellation()
+        guard verified == user else {
+          status = "Different account. Disconnect first."
+          return
+        }
+        let changes = [kSecValueData as String: try JSONEncoder().encode(replacement)]
+        guard SecItemUpdate(query as CFDictionary, changes as CFDictionary) == errSecSuccess else {
+          status = "Keychain update failed"
+          return
+        }
+        account = replacement
+        retry = 0
+        status = "Token verified"
+      } catch { if !Task.isCancelled { status = "Token verification failed" } }
+    }
+  }
+  func connect(_ input: ListenAccount, login: (@MainActor () async throws -> Grant)? = nil) {
+    guard !busy, account == nil else { return }
+    busy = true
+    status = ""
+    auth = Task {
+      defer { busy = false }
+      do {
+
+        var result = input
+        if let login {
+          let grant = try await login()
+          result.session = true
+          result.token = grant.access
+          result.name = try await grant.identity()
+        } else {
+          result.name = try await input.verify()
         }
         try Task.checkCancellation()
         var q = query
@@ -226,7 +235,7 @@ struct ListenAccount: Codable, Sendable {
           return
         }
         queue = []
-        pending = nil
+
         account = result
         user = result.name
         defaults?.set(true, forKey: identifier + ".enabled")
@@ -242,7 +251,7 @@ struct ListenAccount: Codable, Sendable {
     auth = nil
     sender = nil
     live = nil
-    pending = nil
+
     account = nil
     user = ""
     status = ""
@@ -258,6 +267,11 @@ struct ListenAccount: Codable, Sendable {
       status = "Remove the saved entry in Keychain Access."
     }
   }
+  private static func reason(_ error: Error) -> String {
+    let e = error as NSError
+    return (e.domain == "Scarrlett.HTTP" ? "HTTP " : "Network ") + String(e.code) + " "
+      + (e.userInfo["reason"] as? String ?? "")
+  }
   func retryNow() { retry = 0 }
   func poll(_ p: Player, _ position: Double, _ playing: Bool) {
     guard let account else { return }
@@ -268,20 +282,29 @@ struct ListenAccount: Codable, Sendable {
       p.listeningID, song, position, playing && p.source != "Preview", now)
     if let current {
       live?.cancel()
-      live = Task { try? await account.submit(current, live: true) }
+      live = Task {
+        do {
+          try await account.submit(current, live: true)
+          if !Task.isCancelled && queue.isEmpty { status = "Now Playing accepted" }
+        } catch {
+          if !Task.isCancelled && queue.isEmpty {
+            status = "Now Playing failed · " + Self.reason(error)
+          }
+        }
+      }
     }
     if let completed { queue.append(completed) }
-    guard sender == nil, now >= retry, let first = queue.first else { return }
+    guard !busy, sender == nil, now >= retry, let first = queue.first else { return }
     sender = Task {
       do {
         try await account.submit(first, live: false)
         guard !Task.isCancelled else { return }
         queue.removeAll { $0.id == first.id }
-        status = ""
+        status = "Listen accepted"
       } catch {
         guard !Task.isCancelled else { return }
         retry = now + 60
-        status = "Listen queued. Retrying in one minute."
+        status = "Listen queued · " + Self.reason(error) + " · Retrying in one minute"
       }
       sender = nil
     }
