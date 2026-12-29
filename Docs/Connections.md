@@ -1,4 +1,4 @@
-# Connections and color in Scarrlett 1.3.8
+# Connections and color in Scarrlett 1.3.9
 
 Press ⌘, and choose **Connections** below Account & Sync. All sharing starts off. For each service, use the account you want to receive your activity. Keep secrets in the app’s secure fields. Never paste them into issues, chat or a public repository.
 
@@ -8,7 +8,18 @@ Choose Connect and approve access in your browser. [Spotify Personal access](htt
 
 - **From Spotify** lists playlists you own. Select one and choose Import to Scarrlett.
 - **To Spotify** searches Spotify for the songs in a Scarrlett playlist and creates a new private playlist. Check the result before repeating an interrupted export.
-- **Import JSON** works without an invitation. Request your account data from [Spotify](https://www.spotify.com/account/privacy/), extract the archive, choose a Playlist JSON file and select a playlist to import.
+
+### Transfer Your Music
+
+1. Request your account data from [Spotify](https://www.spotify.com/account/privacy/). Extract the ZIP and locate the playlist JSON files, typically Playlist1.json and similar. Listening history exports have a different format.
+2. Alternatively use a [CSV](../Site/Playlist.csv) with a header row. Use Track Name or Title and Artist Name(s) or Artist. Album and Playlist Name are optional. Separate columns with commas, tabs or semicolons. Quote fields containing separators. A missing playlist column uses the filename.
+3. Go to Settings → Connections → Transfer Your Music → Choose files… and select one or more files. No Spotify or Scarrlett account is needed. Select playlists, then Find matches.
+4. Review the results. Show unmatched only highlights items needing attention. Choose Edit to search again by title or artist, select a recording or skip a row.
+5. Choose Import matched tracks. Each playlist with matches becomes a new Scarrlett playlist. Repeat imports create new copies. Tracks keep their order and duplicates. Unsupported items such as podcasts are skipped.
+6. Open Transfer history to see counts. Clear history leaves your playlists intact.
+
+![Match review in Scarrlett](../Site/Review.png)
+
 
 Import searches YouTube Music using song titles and artists. Only matching tracks are copied. Versions can differ and unavailable tracks are skipped. Neither direction transfers audio. The source playlist stays intact.
 

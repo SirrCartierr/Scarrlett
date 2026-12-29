@@ -28,6 +28,7 @@ import SwiftUI
     }
     worker.cancel()
     spotify.task?.cancel()
+    spotify.migration.task?.cancel()
     brainz.stop()
     remote.setDeck(false)
     remote.setPhone(false)

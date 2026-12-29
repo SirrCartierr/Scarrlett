@@ -172,7 +172,8 @@ struct Grant: Codable, Sendable {
     return name
   }
 }
-struct TransferList: Identifiable {
+struct TransferList: Identifiable, Sendable {
+  var omitted = 0
   let id: String, name: String
   var tracks: [SongInfo] = []
   static func archive(_ data: Data) throws -> [Self] {
@@ -190,7 +191,11 @@ struct TransferList: Identifiable {
         return SongInfo(
           title: song, artist: artist, album: t["albumName"] as? String ?? "", duration: 0)
       }
-      return songs.isEmpty ? nil : Self(id: UUID().uuidString, name: name, tracks: songs)
+      return songs.isEmpty
+        ? nil
+        : Self(
+          omitted: items.count - songs.count, id: UUID().uuidString,
+          name: name.isEmpty ? "Imported playlist" : name, tracks: songs)
     }
   }
   static func matches(_ a: SongInfo, _ b: SongInfo) -> Bool {
@@ -208,7 +213,7 @@ struct TransferList: Identifiable {
 @MainActor @Observable final class PlaylistBridge {
   var grant: Grant?
   var lists: [TransferList] = []
-  var files: [TransferList] = []
+  let migration = Migration()
   var message = ""
   var busy = false
   var owner = ""
@@ -221,6 +226,7 @@ struct TransferList: Identifiable {
     ]
   }
   func start(_ p: Player) {
+    migration.start(p)
     owner = p.library.owner?.uuidString ?? "guest"
     var q = query
     q[kSecReturnData as String] = true
@@ -328,37 +334,39 @@ struct TransferList: Identifiable {
       total = rows.count
       songs = rows.compactMap { (($0["item"] ?? $0["track"]) as? ServiceJSON).flatMap(Self.song) }
     }
+    if !export {
+      guard !songs.isEmpty else {
+        message = "No transferable tracks."
+        return
+      }
+      migration.run { [migration] in
+        try await migration.prepare([
+          TransferList(omitted: total - songs.count, id: list.id, name: list.name, tracks: songs)
+        ])
+      }
+      return
+    }
     var uris = [String]()
-    var saved = [SavedRecording]()
     for (index, song) in songs.enumerated() {
       try Task.checkCancellation()
       message = "Matching \(index+1) of \(songs.count)"
       let query = song.title + " " + song.artist
-      if export {
-        let hits = try await api("search?type=track&limit=5&" + form138(["q": query]))
-        let tracks = (hits["tracks"] as? ServiceJSON)?["items"] as? [ServiceJSON] ?? []
-        if let match = tracks.first(where: { row in
-          Self.song(row).map { TransferList.matches(song, $0) } ?? false
-        }), let uri = match["uri"] as? String, uri.hasPrefix("spotify:track:") {
-          uris.append(uri)
-        }
-      } else {
-        let tracks = try await MusicAPI.shared.get(.search(query, .song)).songs
-        if let hit = tracks.first(where: { TransferList.matches(song, $0.song) }),
-          let recording = SavedRecording(hit)
-        {
-          saved.append(recording)
-        }
+      let hits = try await api("search?type=track&limit=5&" + form138(["q": query]))
+      let tracks = (hits["tracks"] as? ServiceJSON)?["items"] as? [ServiceJSON] ?? []
+      if let match = tracks.first(where: { row in
+        Self.song(row).map { TransferList.matches(song, $0) } ?? false
+      }), let uri = match["uri"] as? String, uri.hasPrefix("spotify:track:") {
+        uris.append(uri)
       }
     }
     try Task.checkCancellation()
     guard p.library.owner == profile else { throw CancellationError() }
-    let count = export ? uris.count : saved.count
+    let count = uris.count
     guard count > 0 else {
       message = "No matches. No playlist created."
       return
     }
-    if export {
+    do {
       let new = try await api("me/playlists", ["name": list.name, "public": false])
       guard let id = new["id"] as? String else { throw URLError(.cannotParseResponse) }
       for i in stride(from: 0, to: uris.count, by: 100) {
@@ -370,9 +378,10 @@ struct TransferList: Identifiable {
           return
         }
       }
-    } else if !p.library.append(saved, to: Mix(name: list.name), new: true) {
-      throw URLError(.cannotWriteToFile)
     }
+    migration.record([
+      TransferReceipt(name: list.name, count: count, skipped: total - count, export: true)
+    ])
     message = "Copied \(count) · Skipped \(total-count)"
   }
 }
@@ -381,7 +390,7 @@ struct SpotifyForm: View {
   @State private var selected = ""
   @State private var mode = 0
   var choices: [TransferList] {
-    if mode == 2 { return model.files }
+
     if mode == 0 { return model.lists }
     return p.library.mixes.map { mix in
       TransferList(
@@ -409,33 +418,16 @@ struct SpotifyForm: View {
       }
     }
     Text(
-      "Direct access is limited to invited accounts. Anyone can import a Spotify playlist JSON file."
-    ).foregroundStyle(.secondary).font(.callout)
-    HStack {
-      Button("Import JSON…") {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url {
-          do {
-            model.files = try TransferList.archive(Data(contentsOf: url))
-            mode = 2
-            selected = ""
-            model.message = model.files.isEmpty ? "No playlist tracks found." : ""
-          } catch { model.message = "Choose a Playlist JSON file from Spotify account data." }
-        }
-      }
-      Link(
-        "Get account data", destination: URL(string: "https://www.spotify.com/account/privacy/")!
-      ).buttonStyle(.plain).foregroundStyle(.tint)
-    }.disabled(model.busy)
-    if model.grant != nil || !model.files.isEmpty {
+      "Direct access is limited to invited accounts. Use Transfer Your Music below without a Spotify connection."
+    ).font(.callout).foregroundStyle(.secondary)
+    if model.grant != nil {
       VStack(alignment: .leading, spacing: 10) {
         Picker("Transfer", selection: $mode) {
           if model.grant != nil {
             Text("From Spotify").tag(0)
             Text("To Spotify").tag(1)
           }
-          if !model.files.isEmpty { Text("From file").tag(2) }
+
         }.pickerStyle(.segmented).labelsHidden().onChange(of: mode) { selected = "" }
         let rows = choices
         Picker("Playlist", selection: $selected) {
@@ -453,11 +445,13 @@ struct SpotifyForm: View {
             model.perform { try await model.transfer(list, export: out, p: p) }
           }.disabled(mode == 1 && list.tracks.isEmpty)
         }
-      }.disabled(model.busy)
+      }.disabled(model.busy || model.migration.busy || !model.migration.review.isEmpty)
     }
     if !model.message.isEmpty { Text(model.message).font(.callout) }
+    Divider()
+    TransferPanel(m: model.migration, p: p).disabled(model.busy)
     Color.clear.frame(height: 0).onChange(of: model.grant == nil, initial: true) { _, empty in
-      mode = empty ? 2 : 0
+      mode = 0
       selected = ""
       if !empty && model.lists.isEmpty && !model.busy {
         model.perform { try await model.refresh() }

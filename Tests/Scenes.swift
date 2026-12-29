@@ -59,6 +59,12 @@ import SwiftUI
     let deck=Deck(p:p,accounts:session).environment(ConnectionHub())
     session.selectSettings(.connections)
     try shot("discord138",ConnectionsView(p:p,item:.presence).environment(ConnectionHub()).padding().background(Color.black),440,1130)
+    let transfers=ConnectionHub()
+    let m=transfers.spotify.migration
+    let track=SongInfo(title:"Evening Signal",artist:"Lake Avenue",album:"After Hours",duration:193)
+    let match=SavedRecording(LikedTrack(song:track,source:"YouTube Music",uri:"abc12345678",file:nil,image:nil,albumID:nil,artistID:nil))
+    m.review=[TransferReview(name:"Late night drive",omitted:0,rows:[MatchRow(source:track,recording:match),MatchRow(source:SongInfo(title:"Slow Roads",artist:"West Hill",album:"",duration:170))])]
+    try shot("review139",ConnectionsView(p:p,item:.listens).environment(transfers).padding(24).background(Color.black),550,720)
     for w in [750,1060] {try shot("connections-"+String(w),deck,Double(w),w==750 ? 520:686)}
     for (name,rgb) in [("warm",0xe18771),("cool",0x719fe1),("fallback",0xf07b70)] {p.accent=rgb;try shot(name,deck)}
     p.accent=0xf07b70

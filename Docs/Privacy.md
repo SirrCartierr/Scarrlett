@@ -1,6 +1,6 @@
 # Your library and privacy
 
-Updated for 1.3.3. Scarrlett can send a second metadata query to Better Lyrics or its QQ Music gateway and check a returned video ID with Unison. With online lyric lookup enabled, previously local sources may now send song details to BiniLyrics, KuGou, NetEase or the Better Lyrics QQ gateway. Review enabled sources in Settings → Lyrics. Lyric display options, source priority, language choices and timing adjustments travel with signed-in style sync. Missing-line translation uses installed macOS language models. It does not submit lyric text to Google or any other online translation service. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
+Lyrics and diagnostics. Scarrlett can send a second metadata query to Better Lyrics or its QQ Music gateway and check a returned video ID with Unison. With online lyric lookup enabled, previously local sources may now send song details to BiniLyrics, KuGou, NetEase or the Better Lyrics QQ gateway. Review enabled sources in Settings → Lyrics. Lyric display options, source priority, language choices and timing adjustments travel with signed-in style sync. Missing-line translation uses installed macOS language models. It does not submit lyric text to Google or any other online translation service. Advanced → Export diagnostics writes the app and OS versions, pending edit count and library availability to a text file you choose. It sends nothing.
 
 ## Listening without an account
 
@@ -31,9 +31,9 @@ Remove individual items from your library and sync the changes. The server retai
 
 With automatic checks enabled the app contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.
 
-## Optional connections in 1.3.8
+## Optional connections in 1.3.9
 
-Spotify authorization grants read access to private playlists and permission to modify private playlists. Scarrlett creates new private playlists on export. Imports send titles and artists to YouTube Music for matching. Exports send those fields to Spotify. JSON files are parsed locally. Imported playlists follow your library sync settings. Disconnect removes local Spotify credentials. Revoke access separately in Spotify account settings.
+Spotify authorization grants read access to private playlists and permission to modify private playlists. Scarrlett creates new private playlists on export. Imports send titles and artists to YouTube Music for matching. Exports send those fields to Spotify. JSON and CSV files are parsed on your Mac. Matching and manual searches send song titles, artist names or the search terms you enter to YouTube Music. The last 50 transfer summaries, including playlist name, date, direction and counts, stay in local profile preferences. Clear them in Connections → Transfer history. No sign-in is required for file import. Imported playlists follow your library sync settings. Disconnect removes local Spotify credentials. Revoke access separately in Spotify account settings.
 
 Connecting ListenBrainz shares current and eligible past plays, including track metadata and timestamps, with the selected service. A custom ListenBrainz server receives the token you enter. Session credentials are stored per profile in the Mac Keychain. Pending listens stay in local profile preferences until accepted or disconnected. Disconnect clears the local queue and credentials. Previously submitted activity stays with the service.
 

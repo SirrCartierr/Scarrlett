@@ -21,6 +21,42 @@ import SwiftUI
     let d = UserDefaults(suiteName: name)!
     defer { d.removePersistentDomain(forName: name) }
     let p = Player(likes: Likes(d))
+    let csv = Data(
+      "\u{feff}Track Name,Artist Name(s),Album Name,Playlist Name\r\n\"Track, A\",Test,One,First\r\n\"Say \"\"Hi\"\"\",Test,Two,Second\r\n\"Track, A\",Test,One,First\r\n,Test,,First\r\n"
+        .utf8)
+    let groups = try TransferList.csv(csv, name: "File")
+    precondition(
+      groups.map(\.name) == ["First", "Second"] && groups[0].tracks.count == 2
+        && groups[0].omitted == 1)
+    precondition(
+      groups[1].tracks.first?.title == "Say \"Hi\"" && groups[0].tracks[0].title == "Track, A")
+    let semicolon = try TransferList.csv(
+      Data("Title;Artist\n\"東京\nNight\";Été".utf8), name: "Unicode")
+    precondition(semicolon.first?.tracks.first?.title == "東京\nNight")
+    precondition((try? TransferList.csv(Data("A,B\n1,2".utf8), name: "bad")) == nil)
+    let migration = Migration()
+    migration.start(p)
+    let recording = SavedRecording(
+      LikedTrack(
+        song: groups[0].tracks[0], source: "YouTube Music", uri: "abc12345678", file: nil,
+        image: nil, albumID: nil, artistID: nil))!
+    try await migration.prepare(groups + imported) { _ in [recording] }
+    precondition(
+      p.library.mixes.isEmpty && migration.review.count == 3
+        && migration.review[1].rows[0].recording == nil)
+    migration.review[1].rows[0].recording = recording
+    migration.save(p)
+    precondition(p.library.mixes.count == 2 && migration.history.map(\.count) == [2, 1, 0])
+    precondition(p.library.entries(p.library.mixes.first { $0.name == "First" }!.id).count == 2)
+    let restored = Migration()
+    restored.start(p)
+    precondition(restored.history.count == 3)
+    restored.clear()
+    migration.start(p)
+    precondition(migration.history.isEmpty && p.library.mixes.count == 2)
+    print(
+      "PASS guest multi-import, CSV quoting and Unicode, JSON, corrections, duplicate tracks, skipped rows and history"
+    )
     let song = SongInfo(title: "Fixture", artist: "Test", album: "Sample", duration: 80)
     let item = Listen(id: UUID(), song: song, start: 100)
     let brainz = ListenAccount(token: "fixture", server: "https://mock.invalid")
