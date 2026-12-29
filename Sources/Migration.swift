@@ -103,6 +103,10 @@ struct TransferReview: Identifiable {
   let id = UUID()
   let name: String, omitted: Int
   var rows: [MatchRow]
+  func recordings(unique: Bool) -> [SavedRecording] {
+    var seen = Set<String>()
+    return rows.compactMap(\.recording).filter { !unique || seen.insert($0.video).inserted }
+  }
 }
 @MainActor @Observable final class Migration {
   var files = [TransferList]()
@@ -111,6 +115,8 @@ struct TransferReview: Identifiable {
   var history = [TransferReceipt]()
   var note = ""
   var busy = false
+  var progress: Double?
+  var skipRepeats = false
   var task: Task<Void, Never>?
   private var defaults: UserDefaults?
   private var key = ""
@@ -172,6 +178,8 @@ struct TransferReview: Identifiable {
     lookup: @escaping @MainActor (String) async throws -> [SavedRecording] = Migration.search
   ) async throws {
     let total = lists.reduce(0) { $0 + $1.tracks.count }
+    skipRepeats = false
+    defer { progress = nil }
     var done = 0
     var output = [TransferReview]()
     var cache = [String: [SavedRecording]]()
@@ -179,18 +187,18 @@ struct TransferReview: Identifiable {
       var rows = [MatchRow]()
       for song in list.tracks {
         try Task.checkCancellation()
+        progress = Double(done) / Double(max(total, 1))
         done += 1
         note = "Matching \(done) of \(total) · " + list.name
         let query = song.title + " " + song.artist
         var row = MatchRow(source: song)
         do {
           if cache[query] == nil { cache[query] = try await lookup(query) }
-          let hits = (cache[query] ?? []).filter { TransferList.matches(song, $0.song) }
           row.recording =
-            hits.first(where: {
-              !song.album.isEmpty
-                && $0.song.album.caseInsensitiveCompare(song.album) == .orderedSame
-            }) ?? hits.first
+            (cache[query] ?? []).compactMap { r -> (SavedRecording, Int)? in
+              guard let rank = TransferList.score(song, r.song) else { return nil }
+              return (r, rank)
+            }.max(by: { $0.1 < $1.1 })?.0
         } catch {
           try Task.checkCancellation()
           row.failed = true
@@ -208,7 +216,7 @@ struct TransferReview: Identifiable {
     var values = [LibraryValue]()
     var receipts = [TransferReceipt]()
     for list in review {
-      let recordings = list.rows.compactMap(\.recording)
+      let recordings = list.recordings(unique: skipRepeats)
       let mix = Mix(name: String(list.name.prefix(160)))
       if !recordings.isEmpty {
         values.append(.mix(mix))
@@ -249,7 +257,10 @@ struct TransferPanel: View {
           Button("Choose files…") { m.choose() }
         }
       }
-      if m.review.isEmpty {
+      if let progress = m.progress {
+        ProgressView(value: progress).accessibilityLabel("Matching tracks")
+      }
+      if m.review.isEmpty && !m.busy {
         Text(
           "Import Spotify playlist JSON or CSV files without signing in. CSV needs title and artist columns."
         ).font(.callout).foregroundStyle(.secondary)
@@ -281,8 +292,16 @@ struct TransferPanel: View {
             m.run { try await m.prepare(chosen) }
           }.disabled(m.selected.isEmpty)
         }
-      } else {
+      } else if !m.review.isEmpty {
         let count = m.review.reduce(0) { $0 + $1.rows.filter { $0.recording != nil }.count }
+        let repeats = count - m.review.reduce(0) { $0 + $1.recordings(unique: true).count }
+        if repeats > 0 {
+          Toggle(
+            "Skip repeated tracks (\(repeats))",
+            isOn: Binding(get: { m.skipRepeats }, set: { m.skipRepeats = $0 }))
+        }
+        Text("\(count-(m.skipRepeats ? repeats:0)) tracks ready to import").font(
+          .callout.weight(.medium))
         Toggle("Show unmatched only", isOn: $unmatched)
         ForEach(m.review.indices, id: \.self) { i in
           ReviewGroup(m: m, index: i, unmatched: unmatched).id(m.review[i].id)

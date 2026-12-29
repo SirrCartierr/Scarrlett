@@ -3,6 +3,23 @@ import SwiftUI
 
 @main @MainActor struct ConnectionChecks {
   static func main() async throws {
+    let key = "0123456789abcdefghijkl"
+    let canonical = "https://open.spotify.com/playlist/" + key
+    for raw in [
+      canonical, canonical + "?si=test#invite", "spotify:playlist:" + key,
+      "https://open.spotify.com/intl-fr/playlist/" + key + "/",
+    ] {
+      precondition(PlaylistLink(raw)?.id == key)
+    }
+    for raw in [
+      "https://open.spotify.com.invalid/playlist/" + key,
+      "https://open.spotify.com@invalid.org/playlist/" + key,
+      "https://open.spotify.com/album/" + key, canonical + "/other", canonical + "%2F",
+      "spotify:playlist:bad", "http://open.spotify.com/playlist/" + key,
+    ] {
+      precondition(PlaylistLink(raw) == nil)
+    }
+    print("PASS canonical, locale and URI playlist links, malformed link rejection")
     let file = Data(
       #"{"playlists":[{"name":"Sample","items":[{"track":{"trackName":"Fixture","artistName":"Test"}},{"episode":{}}]}]}"#
         .utf8)
@@ -41,6 +58,25 @@ import SwiftUI
         song: groups[0].tracks[0], source: "YouTube Music", uri: "abc12345678", file: nil,
         image: nil, albumID: nil, artistID: nil))!
     try await migration.prepare(groups + imported) { _ in [recording] }
+    let link = PlaylistLink(canonical)!
+    let metadata: ServiceJSON = [
+      "owner": ["id": "owner"], "id": key, "name": "A", "items": ["total": 2],
+      "images": [["url": "https://bad.invalid/cover"]],
+    ]
+    let preview = try PlaylistBridge.preview(link, ["id": "owner"], metadata)
+    precondition(preview.image == nil && preview.count == 2)
+    precondition((try? PlaylistBridge.preview(link, ["id": "other"], metadata)) == nil)
+    let original = SongInfo(title: "Night", artist: "Test", album: "A", duration: 200)
+    var version = original
+    version.title = "Night (Live)"
+    precondition(!TransferList.matches(original, version))
+    version.title = "Night (Official Audio)"
+    precondition(TransferList.matches(original, version))
+    version.duration = 245
+    precondition(!TransferList.matches(original, version))
+    precondition(migration.review[0].recordings(unique: true).count == 1)
+    print(
+      "PASS ownership, restricted artwork URLs, version and duration matching, duplicate detection")
     precondition(
       p.library.mixes.isEmpty && migration.review.count == 3
         && migration.review[1].rows[0].recording == nil)

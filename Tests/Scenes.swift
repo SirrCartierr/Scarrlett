@@ -65,6 +65,12 @@ import SwiftUI
     let match=SavedRecording(LikedTrack(song:track,source:"YouTube Music",uri:"abc12345678",file:nil,image:nil,albumID:nil,artistID:nil))
     m.review=[TransferReview(name:"Late night drive",omitted:0,rows:[MatchRow(source:track,recording:match),MatchRow(source:SongInfo(title:"Slow Roads",artist:"West Hill",album:"",duration:170))])]
     try shot("review139",ConnectionsView(p:p,item:.listens).environment(transfers).padding(24).background(Color.black),550,720)
+    let demo=ConnectionHub()
+    let demoURL=PlaylistLink("https://open.spotify.com/playlist/0123456789abcdefghijkl")!
+    demo.spotify.grant=Grant(access:"fixture",refresh:"",expires:.distantFuture)
+    demo.spotify.linkText=demoURL.url.absoluteString
+    demo.spotify.preview=PlaylistPreview(link:demoURL,name:"Late night drive",count:47,image:nil)
+    try shot("link140",LinkPanel(model:demo.spotify,p:p).frame(width:380).padding(20).environment(\.colorScheme,.dark).foregroundStyle(.white).buttonStyle(ConnectionButton()).background(Color.black),420,350)
     for w in [750,1060] {try shot("connections-"+String(w),deck,Double(w),w==750 ? 520:686)}
     for (name,rgb) in [("warm",0xe18771),("cool",0x719fe1),("fallback",0xf07b70)] {p.accent=rgb;try shot(name,deck)}
     p.accent=0xf07b70

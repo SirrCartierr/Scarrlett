@@ -198,19 +198,38 @@ struct TransferList: Identifiable, Sendable {
           name: name.isEmpty ? "Imported playlist" : name, tracks: songs)
     }
   }
-  static func matches(_ a: SongInfo, _ b: SongInfo) -> Bool {
+  static func score(_ a: SongInfo, _ b: SongInfo) -> Int? {
     func norm(_ s: String) -> String {
       s.folding(
         options: [.caseInsensitive, .diacriticInsensitive],
         locale: Locale(identifier: "en_US_POSIX")
       ).filter { $0.isLetter || $0.isNumber }
     }
-    return !norm(a.title).isEmpty && !norm(a.lead).isEmpty && norm(a.title) == norm(b.title)
-      && norm(a.lead) == norm(b.lead)
-      && (a.duration <= 0 || b.duration <= 0 || abs(a.duration - b.duration) < 12)
+    func core(_ title: String) -> String {
+      norm(
+        title.replacing(
+          /(?i)\s*[\[(](official (music )?(video|audio)|lyrics?|feat\.? [^\])]+)[\])]\s*$/, with: ""
+        ))
+    }
+    let title = core(a.title)
+    guard !title.isEmpty, title == core(b.title), !norm(a.lead).isEmpty,
+      norm(a.lead) == norm(b.lead)
+    else { return nil }
+    let timed = a.duration > 0 && b.duration > 0
+    let gap = timed ? abs(a.duration - b.duration) : 0
+    guard gap < 12 else { return nil }
+    var rank = norm(a.title) == norm(b.title) ? 30 : 0
+    if !a.album.isEmpty && norm(a.album) == norm(b.album) { rank += 18 }
+    if norm(a.artist) == norm(b.artist) { rank += 8 }
+    if timed { rank += 24 - Int(gap * 2) }
+    return rank
   }
+  static func matches(_ a: SongInfo, _ b: SongInfo) -> Bool { score(a, b) != nil }
+
 }
 @MainActor @Observable final class PlaylistBridge {
+  var linkText = ""
+  var preview: PlaylistPreview?
   var grant: Grant?
   var lists: [TransferList] = []
   let migration = Migration()
@@ -253,6 +272,8 @@ struct TransferList: Identifiable, Sendable {
       message = "Keychain unavailable"
       return
     }
+    preview = nil
+    linkText = ""
     grant = nil
     lists = []
     message = ""
@@ -266,7 +287,9 @@ struct TransferList: Identifiable, Sendable {
         busy = false
         task = nil
       }
-      do { try await operation() } catch {
+      do { try await operation() } catch let problem as PlaylistProblem {
+        message = problem.localizedDescription
+      } catch {
         let code = (error as NSError).code
         message =
           Task.isCancelled
@@ -330,9 +353,9 @@ struct TransferList: Identifiable, Sendable {
     var songs = list.tracks
     var total = songs.count
     if songs.isEmpty && !export {
-      let rows = try await pages("playlists/" + list.id + "/items")
-      total = rows.count
-      songs = rows.compactMap { (($0["item"] ?? $0["track"]) as? ServiceJSON).flatMap(Self.song) }
+      let fetched = try await fetch(list)
+      songs = fetched.tracks
+      total = songs.count + fetched.omitted
     }
     if !export {
       guard !songs.isEmpty else {
@@ -353,9 +376,14 @@ struct TransferList: Identifiable, Sendable {
       let query = song.title + " " + song.artist
       let hits = try await api("search?type=track&limit=5&" + form138(["q": query]))
       let tracks = (hits["tracks"] as? ServiceJSON)?["items"] as? [ServiceJSON] ?? []
-      if let match = tracks.first(where: { row in
-        Self.song(row).map { TransferList.matches(song, $0) } ?? false
-      }), let uri = match["uri"] as? String, uri.hasPrefix("spotify:track:") {
+      if let match = tracks.compactMap({ row -> (ServiceJSON, Int)? in
+        guard let candidate = Self.song(row), let score = TransferList.score(song, candidate) else {
+          return nil
+        }
+        return (row, score)
+      }).max(by: { $0.1 < $1.1 })?.0, let uri = match["uri"] as? String,
+        uri.hasPrefix("spotify:track:")
+      {
         uris.append(uri)
       }
     }
@@ -417,9 +445,10 @@ struct SpotifyForm: View {
         Button("Disconnect") { model.disconnect() }
       }
     }
-    Text(
-      "Direct access is limited to invited accounts. Use Transfer Your Music below without a Spotify connection."
-    ).font(.callout).foregroundStyle(.secondary)
+    if model.grant == nil {
+      Text("Direct access is limited to invited accounts.").font(.callout).foregroundStyle(
+        .secondary)
+    }
     if model.grant != nil {
       VStack(alignment: .leading, spacing: 10) {
         Picker("Transfer", selection: $mode) {
@@ -449,6 +478,9 @@ struct SpotifyForm: View {
     }
     if !model.message.isEmpty { Text(model.message).font(.callout) }
     Divider()
+    if model.migration.review.isEmpty && !model.migration.busy {
+      LinkPanel(model: model, p: p).disabled(model.busy)
+    }
     TransferPanel(m: model.migration, p: p).disabled(model.busy)
     Color.clear.frame(height: 0).onChange(of: model.grant == nil, initial: true) { _, empty in
       mode = 0

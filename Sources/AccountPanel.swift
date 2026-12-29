@@ -841,7 +841,7 @@ enum SettingItem: String, CaseIterable {
   var keywords: String {
     switch self {
     case .identity: "avatar picture guest likes playlists albums artists foto gambar nama profil"
-    case .listens: "connections spotify playlists transfer history json csv import export match songs listenbrainz scrobble token server sambungan"
+    case .listens: "connections spotify playlists paste url link drop duplicate transfer history json csv import export match songs listenbrainz scrobble token server sambungan"
     case .remote: "connections stream deck scarrlett link phone telefon"
     case .presence: "connections discord rich presence buttons card privacy"
     case .sync: "login google sign in sign out merge conflict cloud log masuk akaun segerak"

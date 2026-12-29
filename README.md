@@ -2,11 +2,15 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.3.9](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.3.9/Scarrlett-1.3.9.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.3.9.md)
+**[Download Scarrlett 1.4.0](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.4.0/Scarrlett-1.4.0.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.4.0.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
+
+## What’s new in 1.4.0 · build 38
+
+[Import a playlist by link](Docs/Connections.md#playlist-link) from your connected Spotify account. Preview it, review matches and choose whether to skip repeats. Direct access remains limited to invited accounts. JSON and CSV imports work for everyone.
 
 ## What’s new in 1.3.9 · build 37
 

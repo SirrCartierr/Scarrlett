@@ -217,3 +217,13 @@
 "Only matched tracks are saved to new playlists. Empty playlists are skipped." = "Hanya lagu sepadan disimpan ke senarai main baharu. Senarai kosong dilangkau.";
 "Matching sends titles and artists to YouTube Music. Review results before saving." = "Tajuk dan artis dihantar ke YouTube Music untuk padanan. Semak sebelum menyimpan.";
 "Direct access is limited to invited accounts. Use Transfer Your Music below without a Spotify connection." = "Akses langsung terhad kepada akaun yang dijemput. Gunakan Pindahkan Muzik Anda tanpa sambungan Spotify.";
+"Paste" = "Tampal";
+"Playlist link" = "Pautan senarai main";
+"Find playlist" = "Cari senarai main";
+"Open in Spotify" = "Buka dalam Spotify";
+"Paste or drop a Spotify playlist link" = "Tampal atau lepaskan pautan senarai main Spotify";
+"Matching tracks" = "Memadankan lagu";
+"Direct access is limited to invited accounts." = "Akses langsung terhad kepada akaun yang dijemput.";
+"Connect Spotify above to use a link to your own playlist. File imports work for everyone." = "Sambungkan Spotify untuk menggunakan pautan senarai main anda. Semua orang boleh mengimport fail.";
+"Copy a playlist link from Spotify’s Share menu. Song, album and shortened links aren’t supported." = "Salin pautan senarai main daripada menu Kongsi Spotify. Pautan lagu, album dan pautan pendek tidak disokong.";
+"Spotify playlist URL" = "URL senarai main Spotify";
