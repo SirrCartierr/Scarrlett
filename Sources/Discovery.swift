@@ -137,8 +137,27 @@ enum Detail {
   var suggestionFailed = false
   let defaults:UserDefaults
   init(_ storage:UserDefaults = .standard) {
-    defaults=storage; searches=storage.stringArray(forKey:"recentSearches.v1") ?? []
+    defaults=storage
+    region=storage.string(forKey:"chartRegion") ?? "MY"
+    hidden=Set(storage.stringArray(forKey:"hiddenDiscovery") ?? [])
+    searches=storage.stringArray(forKey:"recentSearches.v1") ?? []
   }
+  var hidden:Set<String> {didSet {defaults.set(hidden.sorted(),forKey:"hiddenDiscovery")}}
+  var region:String {didSet {defaults.set(region,forKey:"chartRegion")}}
+  func allows(_ song:LikedTrack)->Bool {
+    !hidden.contains("Song · "+song.matchKey) && !hidden.contains("Artist · "+SongInfo.normalized(song.song.lead))
+  }
+  func visible(_ shelves:[Shelf],home:Bool)->[Shelf] {
+    shelves.compactMap { shelf in
+      if home && hidden.contains("Home · "+shelf.title) {return nil}
+      let cards=shelf.cards.filter { card in
+        if let t=card.track {return allows(t)}
+        return !hidden.contains("Artist · "+SongInfo.normalized(card.kind == .artist ? card.title:card.subtitle))
+      }
+      return cards.isEmpty ? nil:Shelf(shelf.title,cards)
+    }
+  }
+  private var chartRequest=UUID()
   var searches:[String] {
     didSet { defaults.set(searches,forKey:"recentSearches.v1") }
   }
@@ -227,13 +246,14 @@ enum Detail {
     }
   }
   func charts() async {
-    guard !chartLoading else { return }
+    let request=UUID(); chartRequest=request
     chartLoading = true
-    defer { chartLoading = false }
-    async let my = MusicAPI.shared.get(.chart("MY"))
+    defer { if chartRequest==request {chartLoading=false} }
+    let country=region
+    async let my = MusicAPI.shared.get(.chart(country))
     async let world = MusicAPI.shared.get(.chart("ZZ"))
-    if let next=try? await my,!next.isEmpty { malaysia=next }
-    if let next=try? await world,!next.isEmpty { global=next }
+    if let next=try? await my,chartRequest==request,!next.isEmpty { malaysia=next }
+    if let next=try? await world,chartRequest==request,!next.isEmpty { global=next }
   }
   func personalise(_ seed:LikedTrack?) async {
     guard let seed, let id = seed.uri else { personal = []; artist = []; return }
@@ -277,7 +297,7 @@ enum Detail {
     let trending = explore.only(.song)
     return [
       Shelf("Trending Now",trending),
-      Shelf("Malaysian Charts",malaysia.only(.playlist)),
+      Shelf((Locale.current.localizedString(forRegionCode:region) ?? region)+" Charts",malaysia.only(.playlist)),
       Shelf("Global Charts",global.only(.playlist)),
       Shelf("New Releases",releases),
       Shelf("Trending Artists",malaysia.only(.artist)+global.only(.artist)),

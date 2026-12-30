@@ -39,12 +39,17 @@ struct AccountPanel: View {
   @AppStorage("floating") private var floating = true
   @AppStorage("gapless") private var gapless = true
   @AppStorage("fade") private var fade = 0.0
+  @AppStorage("preferStreamEffects") private var preferStreamEffects=false
   @AppStorage("quality") private var quality = "Best available"
   @AppStorage("streamNormalize") private var streamNormalize=false
   @AppStorage("streamBoost") private var streamBoost=0
   @AppStorage("normalize") private var normalize = false
   @AppStorage("pinMain") private var pinMain = false
   @AppStorage("allSpaces") private var allSpaces = false
+  @AppStorage("autoMini") private var autoMini=false
+  @AppStorage("miniReading") private var miniReading="Original"
+  @AppStorage("skipDisliked") private var skipDisliked=false
+  @AppStorage("waveform") private var waveform=false
   @AppStorage("nextLyric") private var nextLyric = false
   @AppStorage("seekHandle") private var seekHandle = false
   @AppStorage("flatBackdrop") private var flatBackdrop = false
@@ -407,7 +412,10 @@ struct AccountPanel: View {
       }
     case .pinMain: settingSwitch(item, $pinMain)
     case .allSpaces: settingSwitch(item, $allSpaces)
-    case .nextLyric: settingSwitch(item, $nextLyric)
+    case .nextLyric:
+      settingSwitch(item,$nextLyric)
+      choice("Mini lyrics",$miniReading,["Original","Translation","Paired"]){$0}
+      Toggle("Show mini player when switching apps",isOn:$autoMini)
     case .seekHandle: settingSwitch(item, $seekHandle)
     case .flatBackdrop: settingSwitch(item, $flatBackdrop)
     case .eqDisabled: settingSwitch(item, $eqDisabled).onChange(of:eqDisabled){p.applyEffects()}
@@ -431,14 +439,22 @@ struct AccountPanel: View {
       Slider(value: $miniWidth, in: 460...720, step: 10) { Text("Width · \(Int(miniWidth)) pt") }
     case .floating:
       settingSwitch(item, $floating)
-      Button("Reset mini player"){miniWidth=490;floating=true;allSpaces=false;nextLyric=false}
-    case .auto: settingSwitch(item, $player.autoplay)
+      Button("Reset mini player"){miniWidth=490;floating=true;allSpaces=false;nextLyric=false;autoMini=false;miniReading="Original"}
+    case .auto:
+      settingSwitch(item,$player.autoplay)
+      Toggle("Smart shuffle · suggest after three songs",isOn:$player.smartMix)
+      Toggle("Skip after a saved dislike",isOn:$skipDisliked)
+      Toggle("Waveform for local files",isOn:$waveform)
+      DiscoveryPreferences(browser:p.browser)
     case .gapless: settingSwitch(item, $gapless).onChange(of: gapless) { p.resetTransitions() }
     case .fade:
       Slider(value: $fade, in: 0...10, step: 1) { Text("Crossfade · \(Int(fade)) s") }.onChange(
         of: fade
       ) { p.resetTransitions() }
     case .quality:
+      Toggle("Prefer streaming effects over continuous playback",isOn:$preferStreamEffects)
+        .onChange(of:preferStreamEffects){p.resetTransitions()}
+      Text("Applies to the next song. Continuous playback prefers HLS. Choose effects for streaming EQ, volume boost and normalization.").font(.caption).foregroundStyle(.secondary)
       choice("Streaming quality", $quality, ["Best available", "Data saver"]) { $0 }.onChange(
         of: quality
       ) { p.resetTransitions() }
@@ -1433,13 +1449,45 @@ private struct StreamLevels:View {
     TimelineView(.periodic(from:.now,by:0.33)){_ in
       if !p.streaming || p.info==nil {
         Text("Play a YouTube Music song")
+      } else if p.playingHLS {
+        Text("Continuous audio · \(Int(p.secondsBuffered))s buffered · effects off").monospacedDigit()
       } else if let fx=p.processor,fx.frames.load(ordering:.relaxed)>0 {
         let before=fx.input.load(ordering:.relaxed)
         let after=fx.output.load(ordering:.relaxed)
-        Text("In \(db(before))   →   Out \(db(after))").monospacedDigit()
+        VStack(alignment:.leading,spacing:5) {
+          Text("In \(db(before))   →   Out \(db(after))").monospacedDigit()
+          Text("\(Int(max(0,p.time)))s played · \(Int(p.secondsBuffered))s buffered")
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          if fx.sourceError.load(ordering:.relaxed) {
+            Text("Audio source interrupted")
+          } else if fx.zeroSeconds.load(ordering:.relaxed)>0.2 {
+            Text("Silent input")
+          }
+        }
       } else {
         Text(p.playing ? "Effects unavailable for this stream":"Waiting for audio")
       }
     }.font(.callout)
+  }
+}
+
+private struct DiscoveryPreferences:View {
+  @Bindable var browser:Discovery
+  var body:some View {
+    Picker("Chart region",selection:$browser.region) {
+      ForEach(["MY","SG","ID","TH","PH","IN","JP","KR","GB","US","AU","CA","DE","FR","BR"],id:\.self) { code in
+        Text(Locale.current.localizedString(forRegionCode:code) ?? code).tag(code)
+      }
+    }.onChange(of:browser.region) {
+      browser.malaysia=[]
+      Task {await browser.charts()}
+    }
+    if !browser.hidden.isEmpty {
+      Menu("Restore hidden recommendations (\(browser.hidden.count))") {
+        ForEach(browser.hidden.sorted(),id:\.self) { key in
+          Button(key){browser.hidden.remove(key)}
+        }
+      }
+    }
   }
 }

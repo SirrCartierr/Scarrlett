@@ -192,13 +192,13 @@ actor MusicStreams {
     return TrackStreams(files:sources,playlist:playlist)
   }
 
-  func audioPlaylist(_ master: URL) async throws -> URL {
+  func audioPlaylist(_ master: URL,saver:Bool=false) async throws -> URL {
     var request = URLRequest(url:master, timeoutInterval:12)
     request.setValue(Self.agent,forHTTPHeaderField:"User-Agent")
     let (data,_) = try await MusicNetwork.playback.data(for:request)
     let renditions = String(decoding:data,as:UTF8.self).split(whereSeparator:\.isNewline)
       .filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=AUDIO") }
-    for tag in ["234","233"] {
+    for tag in (saver ? ["233","234"]:["234","233"]) {
       for row in renditions where row.contains("GROUP-ID=\"\(tag)\"") {
         if let start = row.range(of:"URI=\"")?.upperBound, let end = row[start...].firstIndex(of:"\""),
            let url = Self.mediaURL(String(row[start..<end])) { return url }
@@ -384,8 +384,15 @@ actor MusicStreams {
           }
           let needed = fetch(start)
           let next = start == 0 ? first : start + block
-          if !speculative && !paused && next < source.length { _ = fetch(next) }
-          if !speculative && !paused && next + block < end { _ = fetch(next + block) }
+          // Short AVFoundation reads can end exactly at a block boundary.
+          // Prime a bounded runway independently of that request's end.
+          if !speculative && !paused && next < source.length {
+            let rate=Double(source.length)/max(1,source.duration)
+            let depth=Int(min(5,max(2,ceil(rate*45/Double(block)))))
+            for i in 0..<depth where next+i*block < source.length {
+              _ = fetch(next+i*block)
+            }
+          }
           let bytes = try await needed.value
           try Task.checkCancellation()
           let limit = min(start + bytes.count,end)
@@ -423,6 +430,7 @@ actor MusicStreams {
   var streams:TrackStreams? {
     didSet {expiry=(streams?.files.first?.url ?? streams?.playlist)?.mediaExpiry}
   }
+  var rendition:URL?
   var loader:AudioRanges?
   var processor:StreamProcessor?
   var item:AVPlayerItem?

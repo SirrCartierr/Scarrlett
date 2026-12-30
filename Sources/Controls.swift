@@ -1,5 +1,38 @@
 import CoreAudio
+import AVFoundation
 import SwiftUI
+
+private func timestamp(_ seconds:Double)->String {
+  let t=Int(max(0,seconds.isFinite ? seconds:0))
+  if t>=3600 {return String(format:"%d:%02d:%02d",t/3600,(t/60)%60,t%60)}
+  return String(format:"%d:%02d",t/60,t%60)
+}
+
+private struct PlaybackTimeline:View {
+  let p:Player
+  @AppStorage("showRemaining") var remaining=false
+  @Environment(\.accessibilityReduceMotion) var reduced
+  var body:some View {
+    TimelineView(.animation(minimumInterval:reduced ? 0.1:p.lyricInterval,paused:!p.playing)) { _ in
+      let length=max(0,p.duration)
+      let position=min(length,max(0,p.playbackPosition))
+      let width:CGFloat=length>=3600 ? 62:42
+      HStack(spacing:8) {
+        Button {remaining.toggle()} label:{
+          Text(remaining ? "−"+timestamp(length-position):timestamp(position))
+            .frame(width:width,alignment:.trailing)
+        }.help("Toggle elapsed or remaining time")
+        Scrubber(value:position,total:length,label:"Position",commit:p.seek,
+          audioURL:p.source=="Local" && p.tracks.indices.contains(p.index) ? p.tracks[p.index]:nil,
+          waveformTint:Color(rgb:p.accent))
+          .disabled(length<=0)
+        Text(length>0 ? timestamp(length):"–:––").frame(width:width,alignment:.leading)
+      }.font(.system(size:11,weight:.semibold).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.85)).tint(Color(rgb:p.accent))
+        .transaction{$0.animation=nil}
+    }.frame(height:28)
+  }
+}
 
 struct Scrubber: View {
   @AppStorage("seekHandle") private var persistent=false
@@ -7,22 +40,62 @@ struct Scrubber: View {
   let total: Double
   let label: String
   let commit: (Double) -> Void
+  var audioURL:URL?=nil
+  var waveformTint:Color = .accentColor
+  @AppStorage("waveform") private var waveform=false
+  @State private var peaks=[CGFloat]()
+  private var target:URL? {waveform ? audioURL:nil}
   @State private var preview: Double?
+  @State private var hoveredPosition:Double?
   @State private var hover = false
   var body: some View {
     GeometryReader { geo in
       let w = max(1, geo.size.width)
       let fraction = min(1, max(0, (preview ?? value) / max(total, 0.001)))
       ZStack(alignment: .leading) {
-        Capsule().fill(.white.opacity(0.21))
-        Capsule().fill(.tint).frame(width: w * fraction)
+        if peaks.isEmpty {
+          Capsule().fill(.white.opacity(0.21))
+          Capsule().fill(.tint).frame(width:w*fraction)
+        } else {
+          Canvas { ctx,size in
+            let step=size.width/CGFloat(peaks.count)
+            for (i,v) in peaks.enumerated() {
+              let h=max(2,v*18),x=CGFloat(i)*step
+              ctx.fill(Path(roundedRect:CGRect(x:x,y:(size.height-h)/2,width:max(1,step-1),height:h),cornerRadius:1),
+                       with:.color(x<size.width*fraction ? waveformTint:.white.opacity(0.45)))
+            }
+          }.frame(height:20)
+        }
         if hover || preview != nil || (persistent && label=="Position") {
           Circle().fill(.white).frame(width: 11, height: 11).offset(x: fraction * (w - 11))
         }
       }.frame(height: hover ? 5 : (label == "Position" ? 2 : 5)).frame(height: 28).contentShape(
         Rectangle()
       )
-      .onHover { hover = $0 }
+      .task(id:target) {
+        peaks=[]
+        guard let target else{return}
+        let job=Task.detached(priority:.utility){LocalPeaks.read(target)}
+        let result=await withTaskCancellationHandler(operation:{await job.value},onCancel:{job.cancel()})
+        if !Task.isCancelled {peaks=result}
+      }
+      .overlay(alignment:.topLeading) {
+        if label=="Position",total>0,let t=preview ?? hoveredPosition {
+          Text(timestamp(t)).font(.caption.monospacedDigit().weight(.semibold))
+            .foregroundStyle(.white).frame(width:66,height:24)
+            .background(.black.opacity(0.84),in:Capsule())
+            .offset(x:max(0,min(w-66,w*t/total-33)),y:-20)
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
+      }
+      .onContinuousHover { phase in
+        switch phase {
+        case .active(let point):
+          hover=true
+          if label=="Position" {hoveredPosition=total*max(0,min(1,point.x/w))}
+        case .ended: hover=false;hoveredPosition=nil
+        }
+      }
       .gesture(
         DragGesture(minimumDistance: 0).onChanged { v in
           preview = total * min(1, max(0, v.location.x / w))
@@ -340,6 +413,9 @@ struct TrackActions: View {
           .accessibilityValue(
             rating == -1 ? "On" : "Off")
       }
+      if let failed=p.failedDislike,failed == (p.uri ?? song.key) {
+        Button("Retry dislike"){p.rate(-1)}.help("Couldn’t save. Try again.")
+      }
       Menu {
         if compact {
           Button(
@@ -460,7 +536,6 @@ struct PlayBar: View {
             if compact {
               compactVolume
             } else {
-              clock
               volume
             }
             navigation
@@ -468,13 +543,12 @@ struct PlayBar: View {
         }.frame(width: width, height: 54)
       }
     }.frame(height: 54)
-      .padding(.horizontal, 16).padding(.top, 17).padding(.bottom, 11)
+      .padding(.horizontal, 16).padding(.top, 23).padding(.bottom, 8)
       .background(.black.opacity(0.24), in: .rect(cornerRadius: 26))
       .glassEffect(.regular, in: .rect(cornerRadius: 26))
       .overlay(alignment: .top) {
-        Scrubber(value: p.time, total: p.duration, label: "Position", commit: p.seek)
-          .disabled(p.duration <= 0).padding(.horizontal, 22).offset(y: -6)
-          .help(stamp(p.time) + " / " + stamp(p.duration))
+        PlaybackTimeline(p:p).id(p.selectionID).padding(.horizontal,15)
+
       }
       .buttonStyle(.plain).font(.system(size: 16, weight: .medium))
       .onChange(of: p.source) {
@@ -655,5 +729,27 @@ struct SavedCover: View {
       }.value
       if let result,!Task.isCancelled { local=NSImage(cgImage:result.image,size:.zero) }
     }
+  }
+}
+
+enum LocalPeaks {
+  static func read(_ url:URL)->[CGFloat] {
+    guard let file=try? AVAudioFile(forReading:url),file.length>0,
+          let buffer=AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:8192) else{return []}
+    var bins=[CGFloat](repeating:0,count:176)
+    let frames=file.length
+    while file.framePosition<frames {
+      let start=file.framePosition
+      guard !Task.isCancelled,(try? file.read(into:buffer)) != nil,buffer.frameLength>0,
+            let data=buffer.floatChannelData else{return []}
+      for i in stride(from:0,to:Int(buffer.frameLength),by:4) {
+        let bin=min(175,Int((start+Int64(i))*176/frames))
+        for channel in 0..<Int(buffer.format.channelCount) {
+          bins[bin]=max(bins[bin],CGFloat(abs(data[channel][i])))
+        }
+      }
+    }
+    guard let peak=bins.max(),peak>0 else{return []}
+    return bins.map{sqrt($0/peak)}
   }
 }

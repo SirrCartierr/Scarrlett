@@ -21,7 +21,17 @@ import UniformTypeIdentifiers
   var customTint = 0xc6534d
   var accent:Int {
     get { tintMode == "custom" ? customTint : tintMode == "red" ? 0xf07b70 : artworkTint }
-    set { artworkTint=newValue }
+    set {artworkTint=newValue}
+  }
+  func applyArtworkTint(_ newValue:Int) {
+      guard newValue != 0xf07b70, let id=uri ?? info?.key else {artworkTint=newValue;return}
+      // Vary the shade for tracks sharing an album, preserving the cover hue.
+      let seed=id.utf8.reduce(0){($0*31+Int($1))%61}
+      func channel(_ shift:Int)->Int {
+        let base=(newValue>>shift)&255
+        return min(255,base+seed/2)
+      }
+      artworkTint=(channel(16)<<16) | (channel(8)<<8) | channel(0)
   }
   @ObservationIgnored private var tintFallback:Task<Void,Never>?
   let likes: Likes
@@ -45,7 +55,9 @@ import UniformTypeIdentifiers
     let savedTint=store.defaults.object(forKey:"profileAccent") as? Int ?? 0xc6534d
     customTint=savedTint
     self.styles=StyleBook(store.defaults)
+    self.styles.value.upgradeArtworkStyle()
     self.browser=Discovery(store.defaults)
+    self.smartMix=store.defaults.bool(forKey:"smartMix")
     self.recent=(try? JSONDecoder().decode([LikedTrack].self,from:store.defaults.data(forKey:"listens.v1") ?? Data())) ?? []
     self.autoplay=store.defaults.object(forKey:"smartPlay") as? Bool ?? true
     self.choices=choices
@@ -94,6 +106,12 @@ import UniformTypeIdentifiers
   private var resolver: Task<Void,Never>?
   private var alternativesForPlayback = [AudioSource]()
   private var playlist: URL?
+  @ObservationIgnored var resolveRendition:@Sendable (URL,Bool) async throws ->URL = { url,saver in
+    try await MusicStreams.shared.audioPlaylist(url,saver:saver)
+  }
+  private var continuous:Bool { !storage.bool(forKey:"preferStreamEffects") }
+  private var saver:Bool { storage.string(forKey:"quality")=="Data saver" }
+  var playingHLS:Bool {stream != nil && ranges==nil}
   @ObservationIgnored var streamDate:()->Date = { Date() }
   @ObservationIgnored private var events:PlaybackEvents?
   @ObservationIgnored private var invalidation:Task<Void,Never>?
@@ -126,7 +144,9 @@ import UniformTypeIdentifiers
     }
     let silence=processor.zeroSeconds.load(ordering:.relaxed)
     let stopped=frames>0 && seconds-lastRenderedPosition>3
-    guard stopped || processor.sourceError.load(ordering:.relaxed) || silence>=3,
+    // A recovered render callback must not trigger a full reconnect.
+    let sustainedError=processor.sourceError.load(ordering:.relaxed) && seconds-lastRenderedPosition>0.5
+    guard stopped || sustainedError || silence>=3,
           seconds>1, duration<=0 || seconds<duration-4 else{return false}
     let rewind=stopped ? seconds-lastRenderedPosition:Double(silence)
     if restartedForSilence {
@@ -197,6 +217,19 @@ import UniformTypeIdentifiers
   @ObservationIgnored private var scheduleTask:Task<Void,Never>?
   private(set) var cacheHit = false
   private var unshuffled = [URL]()
+  var smartIDs=Set<String>()
+  var smartMix:Bool {
+    didSet {
+      storage.set(smartMix,forKey:"smartMix")
+      if smartMix {fillRadio()}
+      else {
+        for item in manual.items where smartIDs.contains(item.queueID) { manual.remove(item) }
+        smartIDs.removeAll()
+        if !autoplay {cancelRadio()}
+        prepareNext()
+      }
+    }
+  }
   var repeatOne = false { didSet { validateNext();scheduleLyrics() } }
   var autoplay:Bool {
     didSet {
@@ -224,7 +257,10 @@ import UniformTypeIdentifiers
   var shuffle = false {
     didSet {
       guard shuffle != oldValue else { return }
+      let pendingSuggestions=manual.items.filter{smartIDs.contains($0.queueID)}
+      for item in pendingSuggestions {manual.remove(item)}
       manual.shuffled = shuffle
+      if !pendingSuggestions.isEmpty {manual.weave(pendingSuggestions,existing:&smartIDs)}
       radio.shuffled = shuffle
       if source == "Local", index+1 < tracks.count {
         let start = index+1
@@ -280,7 +316,14 @@ import UniformTypeIdentifiers
   }
   func miniLine(_ i:Int)->String {
     let line=companionRows.indices.contains(i) ? companionRows[i]:sheet.lines[i]
-    return line.displayed(only:styles.options.romanOnly,style:styles.style).words
+    let original=line.displayed(only:styles.options.romanOnly,style:styles.style).words
+    let translated=line.translation.trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !translated.isEmpty, translated != original else{return original}
+    switch storage.string(forKey:"miniReading") {
+    case "Translation": return translated
+    case "Paired": return original+"  ·  "+translated
+    default:return original
+    }
   }
   var sheet = LyricSheet() { didSet {
     sheetID=UUID()
@@ -383,6 +426,7 @@ import UniformTypeIdentifiers
       case .styles(var group):
         if !editingStyle {
           group.style.validate()
+          group.upgradeArtworkStyle()
           for k in group.saved.keys {group.saved[k]?.validate()}
           styles.value=group
           storage.set(try? JSONEncoder().encode(group),forKey:"lyrics.styles.v1")
@@ -439,18 +483,14 @@ import UniformTypeIdentifiers
   private var localVolume = 70
   let streamSound=StreamSound()
   var processor:StreamProcessor?
-  private func processStream(_ item:AVPlayerItem,recovering:Bool=false)->StreamProcessor {
-    let processor=StreamProcessor(streamSound,recovering:recovering)
-    Task { [weak item] in
-      if let item {await processor.attach(item)}
-    }
-    return processor
-  }
   private var revision = 0
   var duration: Double { resolvedDuration > 0 ? resolvedDuration : info?.duration ?? 0 }
   var effectiveOffset:Double {offset-styles.options.delay(wordTimed:wordTimed)}
   var lyricTime: Double { time + effectiveOffset }
-  var lyricInterval:Double? {styles.options.refresh && !ProcessInfo.processInfo.economise ? nil:1.0/60}
+  var lyricInterval:Double? {
+    if ProcessInfo.processInfo.economise || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {return 1.0/30}
+    return styles.options.refresh ? nil:1.0/60
+  }
   private(set) var active:Int?
   func locate(at time:Double?=nil) {
     let index=lineIndex(at:time ?? lyricTime)
@@ -465,12 +505,13 @@ import UniformTypeIdentifiers
     }
     return lo == 0 ? nil:lo-1
   }
-  var displayTime:Double {
-    guard playing, !seeking else { return lyricTime }
-    if let stream,stream.timeControlStatus != .playing || (prepared?.item != nil && stream.currentItem === prepared?.item) { return lyricTime }
-    let sample = stream?.currentTime().seconds ?? audio?.currentTime ?? time
-    return sample.isFinite ? sample+effectiveOffset : lyricTime
+  var playbackPosition:Double {
+    guard playing,!seeking else{return time}
+    if let stream,stream.timeControlStatus != .playing || (prepared?.item != nil && stream.currentItem === prepared?.item) {return time}
+    let sample=stream?.currentTime().seconds ?? audio?.currentTime ?? time
+    return sample.isFinite ? sample:time
   }
+  var displayTime:Double {playbackPosition+effectiveOffset}
   private func scheduleLyrics() {
     scheduleTask?.cancel()
     scheduleTask = Task { [weak self] in
@@ -507,13 +548,20 @@ import UniformTypeIdentifiers
     if streaming, let uri, likes.items.contains(where:{ $0.uri == uri }) { return 1 }
     return likes.rating(info,video:streaming ? uri:nil)
   }
+  var failedDislike:String?
   func rate(_ value: Int) {
+    let prior=rating
     guard let info else { return }
     let file = source == "Local" && tracks.indices.contains(index) ? tracks[index] : nil
     var saved = info
     if streaming && value == 1 && saved.duration == 0 { saved.duration = duration.rounded(.down) }
     likes.set(saved, source: source, uri: uri, file: file, value: value, image: current?.image,
               albumID:current?.albumID,artistID:current?.artistID)
+    if value == -1 && prior != -1 {
+      guard rating == -1 else {failedDislike=uri ?? info.key;return}
+      failedDislike=nil
+      if storage.bool(forKey:"skipDisliked"),source != "Preview" {control(.next)}
+    }
     if value == 1, let cover { likes.cache(cover, for: saved) }
   }
   func revisit(_ item: LikedTrack) {
@@ -594,6 +642,7 @@ import UniformTypeIdentifiers
     listeningID=UUID()
     selectionID=UUID()
     cover = nil
+    failedDislike=nil
     tintFallback?.cancel()
     let pending=selectionID
     tintFallback=Task { [weak self] in
@@ -987,7 +1036,7 @@ import UniformTypeIdentifiers
           let data = try? await artwork.load(.dataValue), !Task.isCancelled
         {
           if let art=await Task.detached(operation:{ DecodedArt.decode(data,limit:960) }).value,!Task.isCancelled {
-            accent=art.accent
+            applyArtworkTint(art.accent)
             cover=NSImage(cgImage:art.image,size:.zero)
           }
         }
@@ -1282,6 +1331,7 @@ extension Player {
     stopStream(keepingQueue:queued != nil)
     preparationTries=0;retryAt=0
     mark(queued != nil ? "queued":warm?.loader != nil ? "bytes reused":warm != nil ? "lookup reused":"cold")
+    smartIDs.remove(track.queueID)
     manual.remove(track)
     radio.remove(track)
     replace(track.song,videoID:id)
@@ -1291,7 +1341,7 @@ extension Player {
     status = "Connecting…"
     mark("metadata")
     if let art=warm?.photo {
-      accent=art.accent;cover=NSImage(cgImage:art.image,size:.zero)
+      applyArtworkTint(art.accent);cover=NSImage(cgImage:art.image,size:.zero)
     }
     let selection=selectionID
     let savedCover=likes.artwork(likes.items.first(where:{$0.uri == id})?.song ?? track.song)
@@ -1300,13 +1350,13 @@ extension Player {
         guard let data=try? Data(contentsOf:savedCover) else { return nil as DecodedArt? }
         return DecodedArt.decode(data,limit:960)
       }).value,!Task.isCancelled,uri == id,selectionID == selection {
-        accent=art.accent
+        applyArtworkTint(art.accent)
         cover=NSImage(cgImage:art.image,size:.zero)
       }
       for address in [track.image, "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"].compactMap({ $0 }) {
         guard !Task.isCancelled, let url = URL(string:address), url.scheme == "https" else { return }
         if let art=await artwork(address),!Task.isCancelled,uri == id,selectionID == selection {
-          accent=art.accent
+          applyArtworkTint(art.accent)
           cover=NSImage(cgImage:art.image,size:.zero)
           return
         }
@@ -1376,7 +1426,11 @@ extension Player {
     } else {expired=activeURL?.usable(at:streamDate())==false}
     let stalled:Bool
     if case StreamIssue.stalled=issue {stalled=true} else {stalled=issue is URLError}
-    if renewals==0 && (expired || needsRefresh || stalled) {
+    if ranges==nil,playlist==nil,!alternativesForPlayback.isEmpty {
+      disconnect()
+      status="Switching audio source…"
+      startAvailableStream()
+    } else if renewals==0 && (expired || needsRefresh || stalled) {
       renewals+=1
       if expired || needsRefresh {invalidation=Task {await MusicStreams.shared.invalidate()}}
       renew(expired ? "expired":"stalled")
@@ -1392,7 +1446,32 @@ extension Player {
 
   private func startAvailableStream(warm:PreparedTrack?=nil,engine:AVQueuePlayer?=nil) {
     let version = revision
-    if !alternativesForPlayback.isEmpty {
+    if let master=playlist,continuous || alternativesForPlayback.isEmpty {
+      playlist=nil
+      guard master.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
+      activeURL=master
+      if let rendition=warm?.rendition,let item=warm?.item,let engine,engine.currentItem === item {
+        activeURL=rendition
+        beginStream(item,engine:engine)
+        return
+      }
+      resolvingAt = .now
+      resolver=Task {
+        do {
+          let url:URL
+          if let cached=warm?.rendition {url=cached}
+          else {url=try await resolveRendition(master,saver)}
+          guard revision==version,!Task.isCancelled else{return}
+          resolver=nil
+          activeURL=url
+          mark("continuous audio")
+          beginStream(AVPlayerItem(url:url))
+        } catch {
+          guard revision==version,!Task.isCancelled else{return}
+          recover(error)
+        }
+      }
+    } else if !alternativesForPlayback.isEmpty {
       let source = alternativesForPlayback.removeFirst()
       guard source.url.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
       activeURL=source.url
@@ -1409,24 +1488,16 @@ extension Player {
         beginStream(item,engine:engine)
       } else {
         let item=loader.item()
-        processor=bypassTap ? nil:processStream(item,recovering:restartedForSilence)
-        beginStream(item)
-      }
-    } else if let master = playlist {
-      playlist = nil
-      guard master.usable(at:streamDate()) else {recover(StreamIssue.media(410));return}
-      activeURL=master
-      resolvingAt = .now
-      resolver = Task {
-        do {
-          let url = try await MusicStreams.shared.audioPlaylist(master)
-          guard version == revision && !Task.isCancelled else { return }
-          resolver = nil
-          activeURL=url
-          beginStream(AVPlayerItem(url:url))
-        } catch {
-          guard version == revision && !Task.isCancelled else { return }
-          recover(error)
+        // Never replace the audio mix on a playing item. Track loading can
+        // finish much later than startup on a slow range request.
+        let fx=bypassTap ? nil:StreamProcessor(streamSound,recovering:restartedForSilence)
+        resolvingAt = .now
+        resolver=Task { [weak self] in
+          await fx?.attach(item)
+          guard let self,!Task.isCancelled,revision==version,ranges === loader else{return}
+          resolver=nil
+          processor=fx
+          beginStream(item)
         }
       }
     } else {
@@ -1456,7 +1527,7 @@ extension Player {
   private func beginStream(_ item: AVPlayerItem,engine:AVQueuePlayer?=nil) {
     refineDuration()
     let version = revision
-    item.preferredForwardBufferDuration = 15
+    item.preferredForwardBufferDuration = 45
     // Prefer the actual container duration. Do not truncate a song to a
     // rounded catalogue value or to an estimated end timestamp.
     let player=engine ?? AVQueuePlayer(items:[item])
@@ -1504,6 +1575,10 @@ extension Player {
 }
 
 extension Player {
+  var secondsBuffered:Double {
+    guard let stream else{return 0}
+    return bufferAhead(stream)
+  }
   private func bufferAhead(_ engine:AVPlayer)->Double {
     let t=engine.currentTime().seconds
     guard t.isFinite else { return 0 }
@@ -1546,6 +1621,20 @@ extension Player {
         let streams=self.orderedStreams(resolved)
         candidate.streams=streams
         guard candidate.usable(at:self.streamDate()) else {self.failedPreparation(candidate);return}
+        if let master=streams.playlist,self.continuous || streams.files.isEmpty {
+          let url=try await self.resolveRendition(master,self.saver)
+          guard self.prepared === candidate,self.selectionID==candidate.request,!Task.isCancelled else{return}
+          candidate.rendition=url
+          let item=AVPlayerItem(url:url)
+          item.preferredForwardBufferDuration=6
+          if self.storage.object(forKey:"gapless") as? Bool != false,let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
+            candidate.item=item
+            engine.actionAtItemEnd = .advance
+            engine.insert(item,after:engine.currentItem)
+            self.mark("staged continuous audio")
+          }
+          return
+        }
         guard let source=streams.files.first else { return }
         let loader=AudioRanges(source,speculative:true)
         candidate.loader=loader
@@ -1561,7 +1650,11 @@ extension Player {
         let item=loader.item()
         item.preferredForwardBufferDuration=3
         if self.storage.object(forKey:"gapless") as? Bool != false,let engine=self.stream,engine.canInsert(item,after:engine.currentItem) {
-          candidate.processor=self.processStream(item)
+          let fx=StreamProcessor(self.streamSound)
+          await fx.attach(item)
+          guard !Task.isCancelled,self.prepared === candidate,self.stream === engine,
+                self.selectionID==candidate.request,engine.canInsert(item,after:engine.currentItem) else{return}
+          candidate.processor=fx
           candidate.item=item
           engine.actionAtItemEnd = .advance
           engine.insert(item,after:engine.currentItem)
@@ -1771,6 +1864,7 @@ final class StreamProcessor: @unchecked Sendable {
   }
   func render(_ list:UnsafeMutableAudioBufferListPointer,_ n:Int) {
     guard n>0,channels>0,list.count==1 || list.count==channels else{return}
+    sourceError.store(false,ordering:.relaxed)
     let step=list.count==1 ? channels:1
     let count=n*step
     guard Int(list[0].mDataByteSize)>=count*4,let a=list[0].mData?.assumingMemoryBound(to:Float.self) else{return}
@@ -1783,9 +1877,10 @@ final class StreamProcessor: @unchecked Sendable {
       }
     }
     let bits=sound.settings.load(ordering:.relaxed)
-    var energy:Float=0
+    var energy:Float=0,blockPeak:Float=0
     for i in 0..<n {
       let x=a[i*step],y=b[i*step]
+      blockPeak=max(blockPeak,abs(x),abs(y))
       energy += x*x+y*y
     }
     energy /= Float(2*n)
@@ -1801,18 +1896,27 @@ final class StreamProcessor: @unchecked Sendable {
       average += alpha*(energy-average)
       weight += alpha*(1-weight)
     }
+    // Unity gain requires no per-sample filtering or buffer writes.
+    if bits==0x0c0c0c00 && abs(bass-1)+abs(mid-1)+abs(treble-1)<0.001 {
+      let alpha=1-exp(-span/0.35)
+      let level=input.load(ordering:.relaxed)
+      let next=level+(energy-level)*alpha
+      input.store(next,ordering:.relaxed)
+      output.store(next,ordering:.relaxed)
+      peak.store(max(peak.load(ordering:.relaxed),blockPeak),ordering:.relaxed)
+      frames.wrappingAdd(n,ordering:.relaxed)
+      return
+    }
     // Gated RMS target -18 dBFS. Limit correction and ramp changes over time.
     let norm:Float=bits&1==1 && weight>0.04 ? min(2,max(0.35,0.12589/sqrt(max(average/weight,0.000001)))):1
     let boost=Float((bits>>1)&7)
     func target(_ shift:Int)->Float {norm*pow(10,(Float((bits>>shift)&255)-12+boost)/20)}
     let l=target(8),m=target(16),h=target(24)
     let smooth:Float=1-exp(-1/(rate*(bits&1==1 ? 0.35:0.025)))
-    let enabled=bits != 0x0c0c0c00
     var sum:Float=0,maximum:Float=0
     func filter(_ x:Float,_ state:inout ChannelFilter)->Float {
       state.low += lo*(x-state.low)
       state.high += hi*(x-state.high)
-      if !enabled && abs(bass-1)+abs(mid-1)+abs(treble-1)<0.001 {return x}
       let v=state.low*bass+(state.high-state.low)*mid+(x-state.high)*treble
       // Soft knee above -1.5 dBFS. No lookahead or added playback delay.
       let over=abs(v)-0.84

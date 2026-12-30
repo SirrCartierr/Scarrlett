@@ -41,7 +41,7 @@ struct PaintedVerse:View {
       func render(_ ctx:inout GraphicsContext,_ litOnly:Bool) {
         ctx.withCGContext { cg in
           if sweep {
-            shape.sing(cg,at:t,quiet:colours[0],bright:ink,lift:effects ? s.lift:0,litOnly:litOnly)
+            shape.sing(cg,at:t,quiet:s.preset == .scarrlett && s.source == "Album" ? LyricStyle.Tone(0xffffff,0.54):colours[0],bright:ink,lift:effects ? s.lift:0,litOnly:litOnly)
           } else {
             shape.draw(cg,tone.ink,alpha:tone.opacity*alpha)
           }
@@ -55,11 +55,12 @@ struct PaintedVerse:View {
       }
       render(&context,false)
     }.frame(width:shape.width+2*pad,height:shape.height+2*pad)
-      .shadow(color:outline.opacity(strength),radius:contrast == .increased ? 0.95:1.6,y:0.7)
+      .shadow(color:s.preset == .scarrlett && s.glow==0 ? .clear:outline.opacity(strength),radius:contrast == .increased ? 0.95:1.6,y:0.7)
       .frame(width:shape.width,height:shape.height)
   }
   var body:some View {
     let reading=s.reading(for:verse.line.language)
+    // Leave upcoming syllables neutral so the artwork-coloured sweep remains legible.
     let primary=colours[s.role(distance:active ? 0:distance)]
     let secondaryOpacity=active ? 1.0:0.65
     VStack(spacing:3) {
@@ -207,6 +208,12 @@ private struct VerseButton:View {
           text.frame(maxWidth:.infinity).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(verse.line.words.isEmpty ? "Instrumental":verse.line.words)
           .accessibilityHint("Jump to this lyric").onHover { over=$0 }.brightness(over ? 0.07:0)
+      }
+    }
+    .overlay(alignment:.leading) {
+      if active && !plain && s.preset == .scarrlett && s.source=="Album" {
+        Capsule().fill(colours[1].color).frame(width:3,height:22)
+          .offset(x:-9).allowsHitTesting(false).accessibilityHidden(true)
       }
     }
     .opacity(bright ? 1:inactive*(abs(distance) <= 1 ? 1:0.73))

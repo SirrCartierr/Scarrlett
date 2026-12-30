@@ -22,7 +22,7 @@ Open **Settings → Sound**. The playback volume, including mute, is saved on th
 - **Normalize streaming audio** gradually adjusts loudness toward −18 dBFS RMS using a rolling average. Silence is excluded. The available correction ranges from approximately −9 to +6 dB. This is an estimate, not a LUFS measurement.
 - **Stream volume boost** adds 0–6 dB. Start with the volume low. Strong peaks are softened, so the measured increase can be smaller than the selected gain.
 - **Equalizer** controls bass, midrange and treble for local files and supported streams. Bypass leaves normalization and boost independent. Local normalization uses samples from the file.
-- Effects work with mono or stereo AAC on the range-based player. If a stream falls back to HLS, ordinary volume still works and the stream meter indicates unavailable processing.
+- Effects work with mono or stereo AAC on the range-based player. When continuous playback uses HLS, ordinary volume still works and the stream meter indicates unavailable processing.
 
 For a comparison, bypass EQ and turn off streaming normalization and boost. The two readings should match. Turn on one control at a time and compare the two readings during the same passage. This compares the stream within Scarrlett. Other players can apply their own volume or loudness adjustments.
 
@@ -135,3 +135,15 @@ Standard LRC timestamps enable line following. Enhanced tags enable word highlig
 ```
 
 Imported lyrics are copied into `~/Library/Application Support/Scarrlett/Lyrics` using the video ID for streaming and a metadata hash for local files. Previous metadata-based imports remain readable. They take precedence over automatic matches. Import again to replace the saved copy. Guest preferences and timing offsets remain on this Mac. Accounts can sync saved styles and recording-specific offsets.
+
+## Scarrlett 1.4.2
+
+Use Settings → Playback to enable Smart shuffle for streaming queues. Suggestions appear after groups of three when matches are available. Drag a suggestion to keep it. Switch the option off to remove the remaining suggestions. Playback also contains chart region, hidden recommendations, skip on dislike and the local waveform switch.
+
+Use the eye icon on a Home shelf to hide it. Restore individual shelves from Home. The song menu can hide an artist or song from recommendations without removing library entries.
+
+In Mini Player, enable automatic switching to see a compact panel while another app has focus. Returning closes the automatic panel. Paired lyrics show both texts when available. Hover for longer lines.
+
+The default lyrics follow the cover. Select a saved style in the lyric editor to recover a prior design. For a fixed accent use Appearance. If playback breaks up, Settings → Sound shows input, output and buffered time. ListenBrainz can temporarily hold listens on this Mac. Switch offline queuing off to resume submissions.
+
+Continuous playback prefers HLS when offered. Regular volume remains available. To use streaming EQ, normalization and boost, turn on **Prefer streaming effects over continuous playback** in Sound before starting the next track. This uses the range-based source when possible and may bring back the interruption on affected songs.

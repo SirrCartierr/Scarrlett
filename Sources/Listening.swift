@@ -63,7 +63,7 @@ struct ListenAccount: Codable, Sendable {
     var r = URLRequest(
       url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     r.setValue(
-      "Scarrlett/1.4.1 (https://github.com/SirrCartierr/Scarrlett)",
+      "Scarrlett/1.4.2 (https://github.com/SirrCartierr/Scarrlett)",
       forHTTPHeaderField: "User-Agent")
     r.httpShouldHandleCookies = false
     r.setValue("Token " + token, forHTTPHeaderField: "Authorization")
@@ -116,7 +116,7 @@ struct ListenAccount: Codable, Sendable {
       "artist_name": s.artist, "track_name": s.title,
       "additional_info": [
         "media_player": "Scarrlett", "submission_client": "Scarrlett",
-        "submission_client_version": "1.4.1",
+        "submission_client_version": "1.4.2",
       ],
     ]
     if !s.album.isEmpty { metadata["release_name"] = s.album }
@@ -255,6 +255,7 @@ struct ListenAccount: Codable, Sendable {
     account = nil
     user = ""
     status = ""
+    offline=false
     meter = PlayMeter()
     busy = false
   }
@@ -272,6 +273,15 @@ struct ListenAccount: Codable, Sendable {
     return (e.domain == "Scarrlett.HTTP" ? "HTTP " : "Network ") + String(e.code) + " "
       + (e.userInfo["reason"] as? String ?? "")
   }
+  var offline=false {
+    didSet {
+      if offline {live?.cancel()}
+      else {
+        retry=0
+        if queue.isEmpty {status=""}
+      }
+    }
+  }
   func retryNow() { retry = 0 }
   func poll(_ p: Player, _ position: Double, _ playing: Bool) {
     guard let account else { return }
@@ -280,6 +290,11 @@ struct ListenAccount: Codable, Sendable {
     song?.duration = p.duration
     let (current, completed) = meter.sample(
       p.listeningID, song, position, playing && p.source != "Preview", now)
+    if offline {
+      if let completed {queue.append(completed)}
+      status=queue.isEmpty ? "Offline · holding new listens":"Listen queued · offline"
+      return
+    }
     if let current {
       live?.cancel()
       live = Task {

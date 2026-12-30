@@ -7,6 +7,7 @@ import SwiftUI
   @State private var accounts=Accounts()
   private var p:Player {accounts.player}
   @State private var updates=Updates.shared
+  @State private var floatingPanel:NSPanel?
   @State private var handledSignInRequest=false
   var body: some Scene {
     Window("Scarrlett", id: "player") {
@@ -17,10 +18,30 @@ import SwiftUI
           if updates.panel {accounts.selectSettings(.general);openWindow(id:"player")}
         }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+          floatingPanel?.close()
+          floatingPanel=nil
           accounts.sync()
         }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in p.flushListening();p.savePosition() }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in p.flushListening();p.savePosition() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in
+          p.flushListening();p.savePosition()
+          guard p.playing,p.library.defaults.bool(forKey:"autoMini"),floatingPanel==nil,
+                !NSApp.windows.contains(where:{$0.isVisible && $0.identifier?.rawValue=="mini"}) else{return}
+          // A nonactivating panel avoids stealing focus from the destination app.
+          let panel=NSPanel(contentRect:.zero,styleMask:[.nonactivatingPanel,.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
+          panel.isReleasedWhenClosed=false
+          panel.hidesOnDeactivate=false
+          panel.titlebarAppearsTransparent=true
+          panel.isMovableByWindowBackground=true
+          let host=NSHostingView(rootView:Mini(p:p,restore:{NSApp.activate(ignoringOtherApps:true);openWindow(id:"player")})
+            .defaultAppStorage(p.library.defaults).environment(\.locale,locale))
+          panel.contentView=host
+          panel.setContentSize(host.fittingSize)
+          panel.setFrameAutosaveName("ScarrlettAutoMini")
+          if !panel.setFrameUsingName("ScarrlettAutoMini"){panel.center()}
+          floatingPanel=panel
+          panel.orderFrontRegardless()
+        }
         .onAppear {
         updates.start(accounts)
         NSApp.setActivationPolicy(.regular)
@@ -54,6 +75,8 @@ struct Mini: View {
   @AppStorage("allSpaces") private var allSpaces=false
   @AppStorage("nextLyric") private var nextLyric=false
   let p: Player
+  var restore:(()->Void)?=nil
+  @AppStorage("miniReading") var reading="Original"
   @AppStorage("miniWidth") var miniWidth=490.0
   @AppStorage("floating") var floating=true
   @AppStorage("look") var look = Look.original
@@ -64,7 +87,7 @@ struct Mini: View {
       VStack(alignment: .leading, spacing: 7) {
         Text(p.info?.title ?? p.source).font(.headline)
         if let i = p.active, p.sheet.lines.indices.contains(i) {
-          Text(p.miniLine(i)).foregroundStyle(.secondary)
+          Text(p.miniLine(i)).foregroundStyle(Color(rgb:p.accent)).id(reading)
           if nextLyric,p.sheet.lines.indices.contains(i+1) {
             Text(p.miniLine(i+1)).font(.caption).foregroundStyle(.secondary)
           }
@@ -72,11 +95,12 @@ struct Mini: View {
           Text(p.info?.artist ?? "Open Scarrlett").foregroundStyle(.secondary)
         }
       }.frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
+        .help(p.active.flatMap{p.sheet.lines.indices.contains($0) ? p.miniLine($0):nil} ?? "")
       Transport(p: p, mini: true).disabled(p.info == nil)
       Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
-        openWindow(id: "player")
+        if let restore {restore()} else {openWindow(id:"player")}
       }.labelStyle(.iconOnly).buttonStyle(.glass)
-    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look)).foregroundStyle(
+    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look,miniature:true)).foregroundStyle(
       .white
     ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
   }
@@ -285,7 +309,7 @@ struct Deck: View {
         let side = max(100,min(w * (lyrics ? 0.36 : 0.55),h - 116))
         HStack(spacing:w * 0.072) {
           if w > 570 || !lyrics { Album(p:p,side:side,look:look,art:art) }
-          if lyrics { Karaoke(p:p,look:look).frame(width:w > 570 ? w * 0.475:w-12).transition(.opacity) }
+          if lyrics && !covered { Karaoke(p:p,look:look).frame(width:w > 570 ? w * 0.475:w-12).transition(.opacity) }
         }.frame(width:w,height:h).padding(.top,focus ? 0 : 32)
       }
       HStack(spacing:8) {
@@ -383,7 +407,7 @@ struct Deck: View {
     }
     .padding(.horizontal,32).padding(.top,14).padding(.bottom,28)
     .frame(minWidth:750,minHeight:520)
-    .background(Aura(p:p,look:look,nowPlaying:d.now).overlay(Color.black.opacity(d.now || p.cover == nil ? 0:0.31).ignoresSafeArea()))
+    .background(Aura(p:p,look:look,nowPlaying:d.now,miniature:covered).overlay(Color.black.opacity(d.now || p.cover == nil ? 0:0.31).ignoresSafeArea()))
     .foregroundStyle(.white).environment(\.colorScheme,.dark).preferredColorScheme(.dark)
     .onAppear { if p.info == nil && p.source == "Preview" { p.select("YouTube Music") } }
     .task(id:p.connecting ? p.selectionID:nil) {

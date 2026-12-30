@@ -383,7 +383,7 @@ struct StyleEditor:View {
         }
       }
       Text(roleHelp).font(.caption).foregroundStyle(.secondary)
-      Text(s.source == "Fixed" ? "Fixed colours stay the same across songs.":(s.preset == .afterglow ? "Active and Sung follow the palette.":"Sung follows the palette.")+" Editing a colour pins all five inks.").font(.caption)
+      Text(s.source == "Fixed" ? "Fixed colours stay the same across songs.":(s.preset == .afterglow || (s.preset == .scarrlett && s.source=="Album") ? "Active and Sung follow the palette.":"Sung follows the palette.")+" Editing a colour pins all five inks.").font(.caption)
       slider("Opacity",$book.style.tones[slot].opacity,0.15...1).id(slot)
       slider("Background dim",$book.style.dim,0...1)
       slider("Glow",$book.style.glow,0...1).disabled(!effects || plain)

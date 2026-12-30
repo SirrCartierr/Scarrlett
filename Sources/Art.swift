@@ -113,9 +113,10 @@ struct Sleeve: View {
 // while the broad rows shade the fabric all the way to the black edges.
 struct CrimsonSilk:View {
   var moving:Bool
+  var interval:Double?=1.0/60
   @State private var origin=Date.now
   var body:some View {
-    TimelineView(.animation(minimumInterval:1.0/30,paused:!moving)) { context in
+    TimelineView(.animation(minimumInterval:interval,paused:!moving)) { context in
       Self.frame(at:moving ? context.date.timeIntervalSince(origin):0)
     }.accessibilityHidden(true)
   }
@@ -215,7 +216,7 @@ struct Aura: View {
       ZStack {
         Color(rgb:0x050304)
         if !flat && art == nil {
-          CrimsonSilk(moving:animate)
+          CrimsonSilk(moving:animate,interval:p.lyricInterval)
             .saturation(p.info == nil || p.accent==0xf07b70 ? 1:0.12)
             .colorMultiply(p.info == nil ? .white:Color(rgb:p.accent))
           if p.info != nil {
@@ -234,7 +235,7 @@ struct Aura: View {
                 .blur(radius:min(78,w*0.08),opaque:true).saturation(1.65)
                 .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
               if !miniature {
-                CrimsonSilk(moving:animate).saturation(0)
+                CrimsonSilk(moving:animate,interval:p.lyricInterval).saturation(0)
                   .blendMode(.screen).opacity(0.24).allowsHitTesting(false)
               }
             }

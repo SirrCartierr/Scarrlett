@@ -14,7 +14,7 @@ done
 bash Tests/ui.sh Sources Signal141 signal141 -Onone -D CHECK141
 ```
 
-Playback141 feeds three copies of the built-in preview through the range loader. It checks post-seek line timing, output after 30 seconds and automatic advance. FullPlayback separately injects a silent tail. Signal141 uses a test-only pre-mute tap to compare render timestamps at two local file boundaries with crossfade disabled. The signal test measures the renderer, not speaker latency. None of these tests verifies a live singer or a third-party stream.
+Playback141 feeds two extended copies of the built-in preview with delayed reads through the range loader. It checks post-seek line timing, output after 30 seconds and automatic advance. FullPlayback separately injects a silent tail. Signal141 uses a test-only pre-mute tap to compare render timestamps at two local file boundaries with crossfade disabled. The signal test measures the renderer, not speaker latency. None of these tests verifies a live singer or a third-party stream.
 
 ## 1.3.1 · build 26
 
@@ -138,3 +138,15 @@ Run `bash Tests/ui.sh Sources Sound135 Sound135 -Onone -D OFFLINE` to verify sav
 ### Playback recovery in 1.3.6
 
 Run `bash Tests/ui.sh Sources FullPlayback FullPlayback -Onone -D OFFLINE`. The test streams original AAC through the queue and simulates silence after 20 seconds. It checks that a replacement with an underestimated duration plays through the final seconds and that the next item ends despite a doubled decoder timeline.
+
+## 1.4.2 · build 41
+
+Run Medium142 with the same command as Library120. Playback141 now checks decoded frames and clock progress independently from 25 to 36 seconds. For Continuous142, generate a segmented local tone with FFmpeg and serve it on loopback. Run the commands below from the repository root. Stop the temporary server after the test.
+
+```sh
+mkdir -p .build/tone142
+ffmpeg -f lavfi -i 'sine=frequency=440:duration=42' -c:a aac -b:a 128k -hls_time 4 -hls_list_size 0 -f hls .build/tone142/media.m3u8
+python3 -m http.server 49426 --bind 127.0.0.1 --directory .build/tone142
+```
+
+In a second terminal, run `bash Tests/ui.sh Sources Continuous142 continuous142 -Onone`. This verifies routing and progress through a handoff. It does not measure loudspeaker output.

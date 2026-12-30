@@ -156,6 +156,8 @@ private struct ServiceForm: View {
       }
     } else if !model.user.isEmpty {
       Label(model.user, systemImage: "checkmark.circle")
+      Toggle("Queue listens offline",isOn:Binding(get:{model.offline},set:{model.offline=$0}))
+        .help("Hold new listens on this Mac and suspend Now Playing until switched off.")
       if model.browserLogin {
         Button("Sign in again") { model.renew() }.disabled(model.busy)
       } else if model.canRefresh {
@@ -172,7 +174,7 @@ private struct ServiceForm: View {
     }
     if !model.status.isEmpty {
       Text(LocalizedStringKey(model.status)).font(.callout)
-      if !model.user.isEmpty && model.status.contains("queued") {
+      if !model.user.isEmpty && model.status.contains("queued") && !model.offline {
         Button("Retry") { model.retryNow() }
       }
     }

@@ -21,10 +21,10 @@ struct LyricStyle: Codable, Equatable, Sendable {
   static let defaultPlacement="Centre"
   var follow=Self.defaultFollow, placement=Self.defaultPlacement, easing="Spring", highlight="Timed"
   var travel=0.55, bounce=0.08, fade=0.26, idle=4.0, instant=false
-  var lift=0.0, scale=0.06, glow=0.22, gradient=false, dim=0.21
+  var lift=0.0, scale=0.06, glow=0.0, gradient=false, dim=0.21
   var source="Album", tones=[Tone(),Tone(0xffc2d4),Tone(0xffffff,0.73),Tone(0xffffff,0.47),Tone(0xffffff,0.85)]
   var face="System", weight="Bold", alignment="Natural", size=1.0
-  var spacing=3.0, width=0.95, gap=0.42, edge=0.18, blur=0.55
+  var spacing=3.0, width=0.95, gap=0.42, edge=0.18, blur=0.0
   var romanSize=0.55, translationSize=0.55, romanAlpha=0.93, translationAlpha=0.93
   var reading="Both", languages=[String:String]()
   static let readings=["Original","Pronunciation","Translation","Both"]
@@ -124,6 +124,10 @@ struct LyricStyle: Codable, Equatable, Sendable {
     var result=tones
     if source != "Fixed" {
       result[1].rgb = source == "Album" ? accent:theme
+      if preset == .scarrlett && source == "Album" {
+        result[0].rgb=accent
+        result[4].rgb=accent
+      }
       if preset == .afterglow { result[0].rgb=result[1].rgb }
     }
     // Increased contrast strengthens glyph edges and the background, never the chosen opacity.
@@ -133,6 +137,24 @@ struct LyricStyle: Codable, Equatable, Sendable {
 
 @Observable @MainActor final class StyleBook {
   struct Collection:Codable, Equatable {
+    var adaptiveVersion:Int?=1
+    mutating func upgradeArtworkStyle() {
+      guard adaptiveVersion == nil else{return}
+      adaptiveVersion=1
+      guard selected.isEmpty,style.preset == .scarrlett || style.preset == .garnet else{return}
+      if style.source != "Album" || style.glow>0 || style.blur>0 {
+        var key="Before 1.4.2"
+        while saved[key] != nil {key+=" copy"}
+        saved[key]=style
+      }
+      style.preset = .scarrlett
+      style.source="Album"
+      style.glow=0
+      style.blur=0
+      style.gradient=false
+      style.tones=LyricStyle().tones
+      playerAccentMode="art"
+    }
     var playerAccentMode:String?
     var playerAccentRGB:Int?
     var options:LyricPreferences?
@@ -172,6 +194,7 @@ struct LyricStyle: Codable, Equatable, Sendable {
         return style
       }
       var recovered=Collection()
+      recovered.adaptiveVersion=root["adaptiveVersion"] as? Int
       recovered.playerAccentMode=root["playerAccentMode"] as? String
       recovered.playerAccentRGB=root["playerAccentRGB"] as? Int
       if let options=root["options"],let bytes=try? JSONSerialization.data(withJSONObject:options) {

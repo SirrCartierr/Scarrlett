@@ -25,6 +25,10 @@ struct AddActions:View {
   let track:LikedTrack
   var body:some View {
     PlaylistAction(player:p,track:track)
+    Menu("Hide from recommendations") {
+      Button("Hide song"){p.hideDiscovery("Song · "+track.matchKey)}
+      Button("Hide artist"){p.hideDiscovery("Artist · "+SongInfo.normalized(track.song.lead))}
+    }
     Button("Play Next",systemImage:"text.insert") { p.enqueue(track,first:true) }
     Button("Add to Queue",systemImage:"text.append") { p.enqueue(track) }
       .disabled(p.upcoming.contains { $0.queueID == track.queueID })
@@ -118,12 +122,17 @@ struct CoverCard:View {
 struct Rail:View {
   let p:Player
   let shelf:Shelf
+  var canHide=false
   var rows:Bool { shelf.title == "Quick Picks" || shelf.title == "Trending Now" }
   var body:some View {
     VStack(alignment:.leading,spacing:10) {
       HStack {
         Text(shelf.title).font(.system(size:23,weight:.bold,design:.rounded))
         Spacer()
+        if canHide {
+          Button("Hide section",systemImage:"eye.slash"){p.hideDiscovery("Home · "+shelf.title)}
+            .labelStyle(.iconOnly).buttonStyle(.plain).help("Hide section")
+        }
         if shelf.cards.count > 5 {
           Button { p.browser.push(.all(shelf)) } label: {
             HStack(spacing:5) { Text("See All"); Image(systemName:"chevron.right").font(.caption.bold()) }
@@ -174,19 +183,27 @@ struct DiscoveryView:View {
   }
   var body:some View {
     let fresh = exploring ? d.exploreSections : d.homeSections(p.recent)
-    let shelves = pinned.isEmpty ? fresh:pinned
+    let shelves = d.visible(pinned.isEmpty ? fresh:pinned,home:!exploring)
     let locked = !atTop || hovering || scrolling || d.now || !d.path.isEmpty
     let revision = fresh.map { [$0.title]+$0.cards.map(\.id) }
     ScrollView {
       LazyVStack(alignment:.leading,spacing:25) {
+        if !exploring {
+          let hidden=d.hidden.filter{$0.hasPrefix("Home · ")}.sorted()
+          if !hidden.isEmpty {
+            Menu("Restore Home sections"){ForEach(hidden,id:\.self){ key in
+              Button(String(key.dropFirst(7))){d.hidden.remove(key)}
+            }}.fixedSize()
+          }
+        }
         if exploring {
           categories("Genres",genres)
           categories("Moods & Activities",moods)
         }
-        ForEach(shelves) { section in Rail(p:p,shelf:section) }
+        ForEach(shelves) { section in Rail(p:p,shelf:section,canHide:!exploring) }
         if d.loading || (exploring && d.chartLoading) {
           ProgressView("Loading music…").frame(maxWidth:.infinity).padding(.vertical,36)
-        } else if shelves.isEmpty || (exploring && (d.malaysia.isEmpty || d.global.isEmpty)) || d.home.isEmpty || d.explore.isEmpty {
+        } else if fresh.isEmpty || (exploring && (d.malaysia.isEmpty || d.global.isEmpty)) || d.home.isEmpty || d.explore.isEmpty {
           VStack(spacing:12) {
             Text("Some music couldn’t load. Check your connection.")
             Button("Try again") { Task { await d.discover(); if exploring { await d.charts() } } }.buttonStyle(.glass)
@@ -306,7 +323,7 @@ struct Suggestions:View {
           }.contentShape(Rectangle()).padding(6)
         }
         if d.suggestionFailed { Text("Couldn’t load suggestions. Press Return to retry.").font(.callout) }
-        ForEach(d.suggestions) { card in
+        ForEach(d.visible([Shelf("Suggestions",d.suggestions)],home:false).first?.cards ?? []) { card in
           Button {
             d.record(d.term)
             d.showingSuggestions = false
@@ -346,6 +363,7 @@ struct QueuePanel:View {
             CoverThumb(path:item.image,size:38)
             VStack(alignment:.leading,spacing:3) {
               Text(item.song.title).fontWeight(.medium)
+              if p.smartIDs.contains(item.queueID){Label("Suggested",systemImage:"sparkles").font(.caption2).foregroundStyle(.tint)}
               Text(item.song.artist).font(.caption).foregroundStyle(.secondary)
             }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
           }.contentShape(Rectangle())

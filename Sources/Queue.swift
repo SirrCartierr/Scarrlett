@@ -24,6 +24,23 @@ struct TrackQueue {
     items[start...].shuffle()
     if items.map(\.queueID) == original.map(\.queueID) { items.swapAt(start,start+1) }
   }
+  mutating func weave(_ pool:[LikedTrack],existing:inout Set<String>) {
+    existing.formIntersection(items.map(\.queueID))
+    guard existing.isEmpty else {return}
+    var seen=Set(items.map(\.matchKey))
+    var pending=pool.filter {seen.insert($0.matchKey).inserted}[...]
+    var count=0
+    var result=[LikedTrack]()
+    for item in items {
+      result.append(item); count+=1
+      if count>=3,let song=pending.popFirst() {
+        result.append(song);existing.insert(song.queueID);count=0
+      }
+    }
+    items=result
+    if !shuffled {original=result}
+    else {original.append(contentsOf:result.filter{existing.contains($0.queueID)})}
+  }
   mutating func replace(_ list:[LikedTrack]) {
     requests.removeAll()
     var ids = Set<String>()
@@ -34,9 +51,13 @@ struct TrackQueue {
   mutating func request(_ track: LikedTrack, first: Bool) {
     if !first && requests.contains(track.queueID) { return }
     remove(track)
-    let position = first ? 0 : requests.count
-    original.insert(track, at: position)
-    items.insert(track, at: position)
+    func position(_ list:[LikedTrack])->Int {
+      if first {return 0}
+      return (list.lastIndex{requests.contains($0.queueID)} ?? -1)+1
+    }
+    let saved=position(original), visible=position(items)
+    original.insert(track, at:saved)
+    items.insert(track, at:visible)
     requests.insert(track.queueID)
   }
   mutating func insert(_ track:LikedTrack, first:Bool) {
@@ -69,16 +90,27 @@ struct TrackQueue {
 }
 
 extension Player {
+  func hideDiscovery(_ key:String) {
+    browser.hidden.insert(key)
+    for item in radio.items where !browser.allows(item) {radio.remove(item)}
+    for item in upcoming where smartIDs.contains(item.queueID) && !browser.allows(item) {
+      smartIDs.remove(item.queueID)
+      manual.remove(item)
+    }
+    prepareNext()
+  }
   var upcoming:[LikedTrack] { manual.items }
   var suggested:[LikedTrack] { radio.items }
   var nextTrack:LikedTrack? { upcoming.first ?? (autoplay && !loop ? suggested.first : nil) }
   func enqueue(_ item:LikedTrack, first:Bool = false) {
     guard item.queueID != uri else { return }
+    smartIDs.remove(item.queueID)
     radio.remove(item)
     manual.request(item,first:first)
-    if waitingForRadio { nextStream() } else { prepareNext() }
+    if waitingForRadio { nextStream() } else { prepareNext(); if smartMix {fillRadio()} }
   }
   func removeQueued(_ item:LikedTrack) {
+    smartIDs.remove(item.queueID)
     manual.remove(item)
     radio.remove(item)
     omitted.insert(item.queueID)
@@ -86,6 +118,7 @@ extension Player {
     if nextTrack == nil || suggested.count <= 1 { fillRadio() }
   }
   func moveQueued(_ id:String, to target:LikedTrack) {
+    if id != target.queueID {smartIDs.remove(id)}
     if upcoming.contains(where: { $0.queueID == target.queueID }) {
       if let song = suggested.first(where: { $0.queueID == id }) { enqueue(song) }
       manual.move(id,to:target.queueID)
@@ -97,6 +130,7 @@ extension Player {
     prepareNext()
   }
   func clearQueue() {
+    smartIDs.removeAll()
     manual.replace([])
     radio.replace([])
     cycle.removeAll()
@@ -109,6 +143,7 @@ extension Player {
   }
   func startCollection(_ songs:[LikedTrack], at first:LikedTrack) {
     guard let i = songs.firstIndex(where:{ $0.queueID == first.queueID }) else { return }
+    smartIDs.removeAll()
     manual.replace(Array(songs.dropFirst(i+1)).filter { $0.queueID != first.queueID })
     playStream(first)
   }
@@ -127,7 +162,7 @@ extension Player {
     radioMessage = ""
   }
   func fillRadio() {
-    guard streaming, autoplay, !loop, upcoming.count <= 1, suggested.count <= 2,
+    guard streaming, !loop, (smartMix && upcoming.count>=3 && smartIDs.isEmpty) || (autoplay && upcoming.count <= 1 && suggested.count <= 2),
           radioTask == nil, let id = uri, let seed = current else { return }
     radioMessage = "Finding similar songs…"
     radioTask = Task {
@@ -144,7 +179,7 @@ extension Player {
         var keys = Set(excluded.map(\.matchKey))
         var ids = Set(excluded.map(\.queueID)).union(omitted)
         let valid = list.filter {
-          ids.insert($0.queueID).inserted && keys.insert($0.matchKey).inserted && likes.rating($0.song,video:$0.uri) >= 0
+          browser.allows($0) && ids.insert($0.queueID).inserted && keys.insert($0.matchKey).inserted && likes.rating($0.song,video:$0.uri) >= 0
         }
         for limit in [35,8,1,0] {
           let played = Set(recent.prefix(limit).map(\.matchKey))
@@ -160,8 +195,14 @@ extension Player {
           results = (try? await MusicAPI.shared.get(.search(seed.song.lead,.song)).songs) ?? []
         }
       }
-      guard !Task.isCancelled, uri == id, autoplay, !loop else { return }
-      let additions = Array(candidates(results).prefix(10))
+      guard !Task.isCancelled, uri == id, autoplay || smartMix, !loop else { return }
+      var additions = Array(candidates(results).prefix(30))
+      if smartMix && smartIDs.isEmpty {
+        manual.weave(additions,existing:&smartIDs)
+        additions.removeAll{smartIDs.contains($0.queueID)}
+        prepareNext()
+      }
+      if !autoplay {radioTask=nil;radioMessage="";return}
       if suggested.isEmpty { radio.replace(additions) }
       else { for item in additions { radio.insert(item,first:false) } }
       radioTask = nil
@@ -181,6 +222,7 @@ extension Player {
       cycle.append(current)
       if upcoming.isEmpty {
         if cycle.count == 1 { restart(); return }
+        smartIDs.removeAll()
         manual.replace(cycle)
         if shuffle, manual.items.first?.queueID == current.queueID, let last=manual.items.last {
           manual.move(current.queueID,to:last.queueID)
