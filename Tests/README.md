@@ -150,3 +150,9 @@ python3 -m http.server 49426 --bind 127.0.0.1 --directory .build/tone142
 ```
 
 In a second terminal, run `bash Tests/ui.sh Sources Continuous142 continuous142 -Onone`. This verifies routing and progress through a handoff. It does not measure loudspeaker output.
+
+### Search and artwork browsing (1.4.3)
+
+Run `bash Tests/ui.sh Sources Search143 search143` on a Mac. The test checks title and artist ranking, credited collaborators, navigation, selection bounds and queue isolation. It renders the compact and full search states. The optional `.build/v1/search143 --live` checks catalogue metadata only and depends on the provider's current results. Use `bash Tests/ui.sh Sources Layout143 layout143` against each source tree for identical player, settings and mini player frames. Copy the first set of PNGs before running the second.
+
+For an optimized fixture comparison, extract the previous Sources directory and run `bash Tests/footprint143.sh control143 .build/base143` and `bash Tests/footprint143.sh candidate143 Sources` from the repository root. Use fresh output names. The script instruments disposable copies of the source to replace network artwork and results with generated pixels and 1,000 synthetic records. It runs three staggered processes per build. Each instance plays a muted preview and samples its own physical footprint in MiB at launch, at two minutes, during ten browsing cycles, and one minute after returning Home. Peak means the largest sample. This is a controlled comparison, not a prediction of total system memory or real streaming usage.

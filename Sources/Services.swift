@@ -10,14 +10,15 @@ enum MusicNetwork {
   // grids cannot queue ahead of the bytes needed to start playback.
   static let playback = makeSession(audio:true)
   static let lyrics = makeSession()
-  static let artwork = makeSession()
-  private static func makeSession(audio:Bool=false) -> URLSession {
+  static let artwork = makeSession(thumbnails:true)
+  private static func makeSession(audio:Bool=false,thumbnails:Bool=false) -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     if audio {
       config.timeoutIntervalForResource=16
       config.waitsForConnectivity=false
       config.networkServiceType = .responsiveAV
     } else {config.timeoutIntervalForResource=22}
+    if thumbnails {config.urlCache=nil;config.httpMaximumConnectionsPerHost=4}
     if let proxy, proxy.scheme == "http", let host = proxy.host, let port = proxy.port {
       config.connectionProxyDictionary = ["HTTPSEnable":1,"HTTPSProxy":host,"HTTPSPort":port]
     }
@@ -44,6 +45,7 @@ struct MusicCard: Identifiable, Sendable {
   let subtitle: String
   let image: String?
   var track: LikedTrack?
+  var credits = [MusicCard]()
   static func recording(_ t: LikedTrack) -> Self {
     .init(id:t.uri ?? t.id,kind:.song,title:t.song.title,subtitle:t.song.artist,image:t.image,track:t)
   }
@@ -110,7 +112,12 @@ enum MusicRows {
     let info = SongInfo(title:title,artist:artist,album:name,duration:duration)
     let track = LikedTrack(song:info,source:"YouTube Music",uri:video,file:nil,image:image ?? album?.image,
       albumID:browse(albumLink) ?? album?.id,artistID:browse(artistLink) ?? album?.track?.artistID)
-    return .recording(track)
+    var song = MusicCard.recording(track)
+    song.credits = links.compactMap { link -> MusicCard? in
+      guard let id = browse(link), id.hasPrefix("UC"), let name = link["text"] as? String, !name.isEmpty else { return nil }
+      return MusicCard(id:id,kind:.artist,title:name,subtitle:"Artist",image:nil)
+    }.unique
+    return song
   }
 
   static func parse(_ root: Obj, parent: MusicCard? = nil, category: (String,String)->Void = { _,_ in }) -> [MusicCard] {
@@ -165,17 +172,33 @@ actor MusicAPI {
     return try await get(.category(params))
   }
   private var cache = [Feed:(Date,[MusicCard])]()
-  private var pending = [Feed:Task<[MusicCard],Error>]()
+  private struct Request {
+    let token=UUID()
+    let task:Task<[MusicCard],Error>
+    var readers=Set<UUID>()
+  }
+  private var pending = [Feed:Request]()
+  private func release(_ feed:Feed,_ reader:UUID) {
+    pending[feed]?.readers.remove(reader)
+    if pending[feed]?.readers.isEmpty == true {pending.removeValue(forKey:feed)?.task.cancel()}
+  }
   func get(_ feed:Feed, parent:MusicCard? = nil) async throws -> [MusicCard] {
     try Task.checkCancellation()
     if let (date,items) = cache[feed], Date().timeIntervalSince(date) < 600 { return items }
-    if let task = pending[feed] { return try await task.value }
-    let task = Task { try await load(feed,parent:parent) }
-    pending[feed] = task
-    defer { pending[feed] = nil }
-    let items = try await task.value
+    let reader=UUID()
+    if pending[feed] == nil {
+      pending[feed]=Request(task:Task {try await load(feed,parent:parent)})
+    }
+    pending[feed]?.readers.insert(reader)
+    guard let flight=pending[feed] else {throw CancellationError()}
+    defer {release(feed,reader)}
+    let items=try await withTaskCancellationHandler {
+      try await flight.task.value
+    } onCancel: {Task {await self.release(feed,reader)}}
+    try Task.checkCancellation()
+    guard pending[feed]?.token == flight.token else {throw CancellationError()}
     if !items.isEmpty {
-      if cache.count >= 64, let oldest = cache.min(by:{ $0.value.0 < $1.value.0 })?.key { cache[oldest] = nil }
+      if cache.count >= 24, let oldest = cache.min(by:{ $0.value.0 < $1.value.0 })?.key { cache[oldest] = nil }
       cache[feed] = (Date(),items)
     }
     return items
@@ -262,7 +285,15 @@ struct DecodedArt:Sendable {
   }
   private let images=NSCache<NSString,Box>()
   private var requests=[String:Flight]()
-  init() { images.totalCostLimit=40*1024*1024; images.countLimit=180 }
+  private let pressure = DispatchSource.makeMemoryPressureSource(eventMask:[.warning,.critical],queue:.main)
+  init() {
+    images.totalCostLimit=12*1024*1024
+    images.countLimit=96
+    pressure.setEventHandler { [weak self] in
+      Task { @MainActor in self?.images.removeAllObjects() }
+    }
+    pressure.resume()
+  }
   private func release(_ key:String,_ id:UUID) {
     requests[key]?.readers.remove(id)
     if requests[key]?.readers.isEmpty == true { requests.removeValue(forKey:key)?.task.cancel() }

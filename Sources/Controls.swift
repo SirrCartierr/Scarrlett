@@ -545,7 +545,7 @@ struct PlayBar: View {
     }.frame(height: 54)
       .padding(.horizontal, 16).padding(.top, 23).padding(.bottom, 8)
       .background(.black.opacity(0.24), in: .rect(cornerRadius: 26))
-      .glassEffect(.regular, in: .rect(cornerRadius: 26))
+      .scarrlettGlass(26)
       .overlay(alignment: .top) {
         PlaybackTimeline(p:p).id(p.selectionID).padding(.horizontal,15)
 
@@ -632,6 +632,8 @@ struct OutputList: View {
 }
 
 struct LikedSongs: View {
+  @AppStorage("browseCovers143") var covers=false
+  @State private var selected:String?
   let p: Player
   let query: String
   let compact: Bool
@@ -652,6 +654,13 @@ struct LikedSongs: View {
             : "Try a different title or artist.")
       ).frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
+      HStack {Text("Songs").font(.headline);Spacer();BrowseModeButton()}
+      if covers {
+        SleeveBrowser(p:p,cards:matches.map(MusicCard.recording),selection:$selected){card in
+          if let track=card.track {p.revisit(track)}
+        }
+      }
+      ScrollViewReader { reader in
       ScrollView {
         LazyVStack(spacing: 6) {
           ForEach(matches) { item in
@@ -659,7 +668,7 @@ struct LikedSongs: View {
             let search = item.file == nil && item.source != "Preview" && item.source != "YouTube Music"
             HStack(spacing: compact ? 6 : 15) {
               Button {
-                p.revisit(item)
+                if covers {selected=item.id} else {p.revisit(item)}
               } label: {
                 HStack(spacing: compact ? 10 : 16) {
                   SavedCover(p: p, item: item)
@@ -675,7 +684,10 @@ struct LikedSongs: View {
                       Int(item.song.duration) % 60)
                   ).monospacedDigit().frame(width: 55) }
                 }.lineLimit(1).contentShape(Rectangle())
-              }.help(current ? "Now playing" : search ? "Find in YouTube Music" : "Play song")
+              }.help(covers ? "Select cover" : current ? "Now playing" : search ? "Find in YouTube Music" : "Play song")
+              if covers {
+                Button("Play "+item.song.title,systemImage:"play.fill"){p.revisit(item)}.labelStyle(.iconOnly)
+              }
               if let recording = SavedRecording(item) {
                 Button("Add to Playlist", systemImage:"text.badge.plus") {
                   p.addSelection = [recording]
@@ -695,8 +707,12 @@ struct LikedSongs: View {
               }.padding(6)
             }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
               .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))
+              .background(Color(rgb:p.accent).opacity(covers && selected==item.id ? 0.17:0),in:.rect(cornerRadius:16))
+              .id(item.id)
+
           }
         }
+      }.onChange(of:selected){_,id in if covers,let id {reader.scrollTo(id,anchor:.center)}}
       }
     }
   }
@@ -720,7 +736,7 @@ struct SavedCover: View {
         Image(systemName: "music.note")
       }
     }.frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 8))
-    .task(id:item.id) {
+    .onDisappear {local=nil}.task(id:item.id) {
       local=nil
       let url=p.likes.artwork(item.song)
       let result=await Task.detached(priority:.utility) {

@@ -231,8 +231,9 @@ struct Aura: View {
               Color(rgb:p.accent).opacity(0.22)
             } else {
               Image(nsImage:art).resizable().scaledToFill().overlay(Color(rgb:p.accent).opacity(0.09))
-                .frame(width:w,height:h).clipped().scaleEffect(1.45)
-                .blur(radius:min(78,w*0.08),opaque:true).saturation(1.65)
+                .frame(width:w/4,height:h/4).clipped()
+                .blur(radius:min(19.5,w*0.02),opaque:true).saturation(1.65)
+                .drawingGroup(opaque:true).scaleEffect(5.8)
                 .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
               if !miniature {
                 CrimsonSilk(moving:animate,interval:p.lyricInterval).saturation(0)

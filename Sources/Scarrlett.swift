@@ -100,7 +100,7 @@ struct Mini: View {
       Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
         if let restore {restore()} else {openWindow(id:"player")}
       }.labelStyle(.iconOnly).buttonStyle(.glass)
-    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look,miniature:true)).foregroundStyle(
+    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).scarrlettGlass(22).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look,miniature:true)).foregroundStyle(
       .white
     ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
   }
@@ -327,17 +327,16 @@ struct Deck: View {
 
   var pages:some View {
     ZStack {
-      DiscoveryView(p:p,exploring:false)
-        .visiblePage(!d.now && d.tab == .home && d.path.isEmpty)
-      if d.visited.contains(.explore) {
-        DiscoveryView(p:p,exploring:true).task { await d.charts() }
-          .visiblePage(!d.now && d.tab == .explore && d.path.isEmpty)
+      Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+      if !d.now && d.path.isEmpty {
+        if d.tab == .home { DiscoveryView(p:p,exploring:false) }
+        if d.tab == .explore { DiscoveryView(p:p,exploring:true).task { await d.charts() } }
       }
       if d.visited.contains(.library) {
         MyLibrary(p:p).visiblePage(!d.now && d.tab == .library && d.path.isEmpty)
       }
-      ForEach(d.retainedPages) { page in
-        DetailView(p:p,page:page).visiblePage(!d.now && d.path.last?.id == page.id)
+      if !d.now, let page=d.path.last {
+        DetailView(p:p,page:page).id(page.id)
       }
     }
     .overlay {
@@ -478,18 +477,7 @@ extension View {
 
 extension View {
   func crystal() -> some View {
-    self.background(
-      LinearGradient(
-        colors: [.white.opacity(0.105), .white.opacity(0.035)], startPoint: .topLeading,
-        endPoint: .bottomTrailing), in: Capsule()
-    )
-    .glassEffect(.regular, in: Capsule())
-    .overlay(
-      Capsule().strokeBorder(
-        LinearGradient(
-          colors: [.white.opacity(0.30), .white.opacity(0.09), .white.opacity(0.19)],
-          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1
-      ).allowsHitTesting(false))
+    modifier(PlayerGlass(shape:Capsule()))
   }
 }
 
@@ -522,5 +510,29 @@ private struct PlayerAnchor:NSViewRepresentable {
         return nil
       }
     }
+  }
+}
+
+private struct PlayerGlass<S:InsettableShape>:ViewModifier {
+  let shape:S
+  @Environment(\.accessibilityReduceTransparency) var solid
+  @Environment(\.colorSchemeContrast) var contrast
+  func body(content:Content)->some View {
+    let high=contrast == .increased
+    Group {
+      if solid || high {
+        content.background(Color(white:0.14),in:shape)
+      } else {
+        content.background(.white.opacity(0.035),in:shape)
+          .glassEffect(.regular,in:shape)
+      }
+    }.overlay {
+      shape.strokeBorder(LinearGradient(colors:[.white.opacity(high ? 0.75:0.32),.white.opacity(high ? 0.5:0.04),.white.opacity(0.17)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:high ? 1.5:0.8).allowsHitTesting(false)
+    }
+  }
+}
+extension View {
+  func scarrlettGlass(_ radius:CGFloat)->some View {
+    modifier(PlayerGlass(shape:RoundedRectangle(cornerRadius:radius,style:.continuous)))
   }
 }

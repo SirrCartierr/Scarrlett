@@ -59,13 +59,62 @@ enum Detail {
   let id = UUID()
   let detail:Detail
   var sections = [Shelf]()
+  var selectedKind:Kind?
+  var selectedSong:String?
+  var topSong:String?
+  var local:[MusicCard]=[]
+  var artist:MusicCard?
+  var popular:[MusicCard]=[]
+  var loaded=false
+  private var request=UUID()
+  var isSearch:Bool { if case .search = detail { true } else { false } }
+  static func ranked(_ hits:[MusicCard],query:String)->[MusicCard] {
+    let q=SongInfo.normalized(query)
+    guard !q.isEmpty else{return hits}
+    // Preserve the provider order for ties and plain titles.
+    let combined=hits.filter{card in
+      let title=SongInfo.normalized(card.title)
+      return (card.credits.map(\.title)+[card.subtitle]).contains { name in
+        let artist=SongInfo.normalized(name)
+        return !artist.isEmpty && (title+artist==q || artist+title==q)
+      }
+    }
+    return (combined+hits).unique
+  }
+  var artistFirst=false
+  func enrich(_ song:MusicCard?,query:String) async {
+    let candidates=sections.first(where:{$0.cards.first?.kind == .artist})?.cards ?? []
+    let exact=candidates.filter{$0.title.localizedCaseInsensitiveCompare(query) == .orderedSame}
+    let credit=song?.credits.first
+    let id=credit?.id ?? song?.track?.artistID
+    if exact.count==1 && song?.title.localizedCaseInsensitiveCompare(query) != .orderedSame {
+      artist=exact[0];artistFirst=true
+    } else if let id {
+      artist=candidates.first{$0.id==id} ?? credit ?? song.map{MusicCard(id:id,kind:.artist,title:$0.subtitle,subtitle:"Artist",image:nil)}
+    }
+    guard !Task.isCancelled,let profile=artist else{return}
+    if profile.image == nil, let match=try? await MusicAPI.shared.get(.search(profile.title,.artist)).first(where:{$0.id == profile.id}), !Task.isCancelled {
+      artist=match
+    }
+    guard !Task.isCancelled,let results=try? await MusicAPI.shared.get(.collection(profile.id),parent:profile),!Task.isCancelled else{return}
+    let seen=Set(sections.flatMap{$0.cards.map(\.id)})
+    popular=Array(results.filter{$0.kind == .song && !seen.contains($0.id) && ($0.track?.artistID == profile.id || $0.credits.contains(where:{$0.id == profile.id}))}.prefix(8))
+    if artistFirst,!popular.isEmpty,!sections.contains(where:{$0.cards.first?.kind == .song}) {
+      sections.insert(Shelf("Songs",popular),at:0)
+      popular=[]
+    }
+  }
   var fetching = true
   var problem = false
   init(_ detail:Detail) { self.detail = detail }
   func load() async {
+    let token=UUID()
+    request=token
+    artist=nil;popular=[];artistFirst=false
+    if isSearch {sections=local.isEmpty ? []:[Shelf("Songs",local)]}
     fetching = true
     problem = false
-    defer { fetching = false }
+    defer { if request == token { fetching = false; loaded = !Task.isCancelled && !problem } }
     switch detail {
     case .all(let shelf): sections = [shelf]
     case .collection(let card):
@@ -88,6 +137,9 @@ enum Detail {
       }
     case .search(let q):
       await search(q, types:Kind.allCases)
+      guard !Task.isCancelled else {return}
+      fetching=false
+      await enrich(sections.first(where:{$0.cards.first?.kind == .song})?.cards.first,query:q)
     }
   }
   private func search(_ q:String, types:[Kind]) async {
@@ -96,10 +148,13 @@ enum Detail {
           group.addTask { (type,try? await MusicAPI.shared.get(.search(q,type))) }
         }
         var matches = [Kind:[MusicCard]]()
+        if !local.isEmpty {matches[.song]=local}
         for await (type,hits) in group {
           if Task.isCancelled { return }
           guard let hits else { problem = true; continue }
-          matches[type] = hits
+          if type == .song, isSearch {
+            matches[type] = Self.ranked(hits+local,query:q)
+          } else {matches[type] = hits}
           sections = types.compactMap { type in
             guard let hits = matches[type], !hits.isEmpty else { return nil }
             return Shelf(type.rawValue,hits)
@@ -110,6 +165,8 @@ enum Detail {
 }
 
 @MainActor @Observable final class Discovery {
+  var homeScroll=ScrollPosition(edge:.top)
+  var exploreScroll=ScrollPosition(edge:.top)
   var tab = Destination.home
   var now = false
   private(set) var librarySection = LibrarySection.liked
@@ -129,7 +186,6 @@ enum Detail {
     get { paths[tab] ?? [] }
     set { paths[tab]=newValue }
   }
-  var retainedPages:[Page] { Destination.allCases.flatMap { paths[$0] ?? [] } }
   var query = ""
   var showingSuggestions = false
   var suggestions = [MusicCard]()
@@ -189,13 +245,16 @@ enum Detail {
   func push(_ detail: Detail) {
     showingSuggestions = false
     now = false
-    path.append(Page(detail))
+    var stack=path
+    if stack.count >= 8 { stack.removeFirst() }
+    stack.append(Page(detail))
+    path=stack
   }
   func back() {
     if showingSuggestions { showingSuggestions = false }
     else if now { now = false }
-    else if let last = path.popLast() {
-      if case .search = last.detail, let previous = path.last, case .search(let q) = previous.detail { query = q }
+    else if path.popLast() != nil {
+      if let previous = path.last, case .search(let q) = previous.detail { query = q }
     } else if tab == .library && playlistID != nil {
       playlistID = nil
     } else { tab = .home }

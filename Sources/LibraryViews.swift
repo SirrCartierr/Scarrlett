@@ -14,9 +14,9 @@ struct CoverThumb:View {
       .clipShape(.rect(cornerRadius:round ? size/2 : min(13,size*0.15)))
       .task(id:path) {
         image = nil
-        let result = await CoverStore.shared.load(path,pixels:size <= 54 ? 112 : size <= 165 ? 320:800)
-        if !Task.isCancelled { withAnimation(.easeOut(duration:0.18)) { image = result } }
-      }
+        let result = await CoverStore.shared.load(path,pixels:size <= 54 ? 104 : size <= 110 ? 208 : size <= 165 ? 320:512)
+        if !Task.isCancelled { image = result }
+      }.onDisappear {image=nil}
   }
 }
 
@@ -47,17 +47,19 @@ struct SongCell:View {
   let card:MusicCard
   var context = [LikedTrack]()
   var condensed = false
+  var browse: (() -> Void)?
   @State private var hover = false
   var body:some View {
     HStack(spacing:8) {
       Button {
+        if let browse {browse();return}
         if let t = card.track, !context.isEmpty { p.browser.play(context,at:t,player:p) }
         else { p.browser.open(card,player:p) }
       } label: {
         HStack(spacing:12) {
           CoverThumb(path:card.image,size:condensed ? 46:50)
             .overlay {
-              if hover || p.uri == card.id {
+              if (hover && browse==nil) || p.uri == card.id {
                 Image(systemName:hover ? "play.fill":"waveform").font(.headline)
                   .frame(width:32,height:32).background(.black.opacity(0.56),in:.circle)
               }
@@ -70,7 +72,13 @@ struct SongCell:View {
             Text(String(format:"%d:%02d",Int(length)/60,Int(length)%60)).monospacedDigit().foregroundStyle(.secondary)
           }
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).help("Play " + card.title)
+      }.buttonStyle(.plain).help((browse==nil ? "Play ":"Select ") + card.title)
+      if browse != nil {
+        Button("Play "+card.title,systemImage:"play.fill"){
+          if let track=card.track,!context.isEmpty {p.browser.play(context,at:track,player:p)}
+          else {p.browser.open(card,player:p)}
+        }.labelStyle(.iconOnly).buttonStyle(.plain)
+      }
       if let track = card.track {
         Menu { AddActions(p:p,track:track) } label: {
           Image(systemName:"ellipsis").frame(width:22,height:26)
@@ -210,7 +218,9 @@ struct DiscoveryView:View {
           }.frame(maxWidth:.infinity).padding(30)
         }
       }.padding(.top,12).padding(.bottom,32)
-    }.scrollIndicators(.never).frame(maxWidth:.infinity,maxHeight:.infinity)
+    }.scrollPosition(Binding(get:{exploring ? d.exploreScroll:d.homeScroll},set:{value in
+      if exploring {d.exploreScroll=value} else {d.homeScroll=value}
+    })).scrollIndicators(.never).frame(maxWidth:.infinity,maxHeight:.infinity)
       .onScrollGeometryChange(for:Bool.self) { $0.contentOffset.y <= 1 } action:{ _,value in atTop=value }
       .onScrollPhaseChange { _,phase in scrolling=phase != .idle }
       .onHover { hovering=$0 }
@@ -228,7 +238,8 @@ struct DiscoveryView:View {
 struct DetailView:View {
   let p:Player
   let page:Page
-  @State private var selection:Kind?
+  @AppStorage("browseCovers143") private var covers=false
+  var selection:Kind? {page.selectedKind}
   @State private var retry = 0
   var collection:Bool { if case .collection = page.detail { return true }; return false }
   var body:some View {
@@ -248,6 +259,14 @@ struct DetailView:View {
             }
           } label:{Image(systemName:"ellipsis")}.menuIndicator(.hidden).fixedSize().help("Collection options")
         }
+        if (selection ?? page.sections.first?.cards.first?.kind) == .song {
+          if covers,let profile=page.artist {
+            Button {p.browser.open(profile,player:p)} label:{
+              Label(profile.title,systemImage:"person.crop.circle").lineLimit(1).frame(maxWidth:145)
+            }.buttonStyle(.glass).help("View Artist · "+profile.title)
+          }
+          BrowseModeButton()
+        }
         if page.fetching { ProgressView().controlSize(.small) }
         if collection, let songs = page.sections.first?.cards.songs, let first = songs.first {
           Button("Play",systemImage:"play.fill") { p.browser.play(songs,at:first,player:p) }.buttonStyle(.glassProminent)
@@ -259,7 +278,7 @@ struct DetailView:View {
           HStack {
             ForEach(page.sections) { group in
               if let type = group.cards.first?.kind {
-                Button(group.title) { selection = type }.buttonStyle(.plain).fontWeight(.semibold)
+                Button(group.title) { page.selectedKind = type }.buttonStyle(.plain).fontWeight(.semibold)
                   .padding(.horizontal,14).padding(.vertical,7)
                   .background(.white.opacity((selection ?? page.sections.first?.cards.first?.kind) == type ? 0.21 : 0.06),in:.capsule)
               }
@@ -268,18 +287,15 @@ struct DetailView:View {
         }.scrollIndicators(.never)
       }
       if let group = page.sections.first(where:{ $0.cards.first?.kind == selection }) ?? page.sections.first {
-        ScrollView {
-          if group.cards.first?.kind == .song {
-            let list = collection ? group.cards.songs : []
-            LazyVStack(spacing:4) {
-              ForEach(group.cards) { card in SongCell(p:p,card:card,context:list) }
-            }
-          } else {
+        if group.cards.first?.kind == .song {
+          SongResults(p:p,page:page,cards:group.cards)
+        } else {
+          ScrollView {
             LazyVGrid(columns:[GridItem(.adaptive(minimum:152),spacing:18)],spacing:20) {
               ForEach(group.cards) { card in CoverCard(p:p,card:card) }
             }.padding(.vertical,6)
           }
-        }.id(group.title)
+        }
       } else if !page.fetching {
         ContentUnavailableView(page.problem ? "Couldn’t load music" : "No results",systemImage:page.problem ? "wifi.slash":"music.note")
       }
@@ -287,7 +303,13 @@ struct DetailView:View {
         Button("Retry missing results") { retry += 1 }.buttonStyle(.glass)
       }
       Spacer(minLength:0)
-    }.padding(.top,9).task(id:retry) { await page.load() }
+    }.padding(.top,9).task(id:retry) {
+      guard !page.loaded || retry>0 else{return}
+      if case .search(let q)=page.detail {
+        page.local=p.likes.items.filter{ $0.file != nil && ($0.song.title.localizedCaseInsensitiveContains(q) || $0.song.artist.localizedCaseInsensitiveContains(q)) }.map(MusicCard.recording)
+      }
+      await page.load()
+    }
   }
 }
 
@@ -343,7 +365,7 @@ struct Suggestions:View {
       }
     }.buttonStyle(.plain).padding(12).frame(width:365).fixedSize(horizontal:false,vertical:true)
       .background(.black.opacity(0.65),in:.rect(cornerRadius:20))
-      .glassEffect(.regular,in:.rect(cornerRadius:20)).shadow(radius:20,y:10)
+      .scarrlettGlass(20).shadow(radius:20,y:10)
   }
 }
 
@@ -469,8 +491,216 @@ struct QueuePanel:View {
       }
     }.padding(17).frame(width:280).frame(maxHeight:.infinity,alignment:.top)
       .background(.black.opacity(0.20),in:.rect(cornerRadius:24))
-      .glassEffect(.regular,in:.rect(cornerRadius:24))
+      .scarrlettGlass(24)
       .overlay { RoundedRectangle(cornerRadius:24).strokeBorder(.white.opacity(0.14)).allowsHitTesting(false) }
       .shadow(color:.black.opacity(0.13),radius:14,y:7)
+  }
+}
+
+struct BrowseModeButton:View {
+  @AppStorage("browseCovers143") var covers=false
+  var body:some View {
+    Button(covers ? "List":"Covers",systemImage:covers ? "list.bullet":"rectangle.stack") { covers.toggle() }
+      .buttonStyle(.glass).help(covers ? "Return to list":"Browse covers without changing playback")
+  }
+}
+
+// Observe just this strip. Vertical trackpad gestures still scroll the page.
+private struct CoverWheel:NSViewRepresentable {
+  let move:(Int)->Void
+  final class Target:NSView {
+    var action:((Int)->Void)?
+    var monitor:Any?
+    var travel:CGFloat=0
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
+      guard window != nil else{return}
+      monitor=NSEvent.addLocalMonitorForEvents(matching:.scrollWheel) { [weak self] event in
+        guard let self,let window=self.window,event.window===window,window.isKeyWindow,
+          self.visibleRect.contains(self.convert(event.locationInWindow,from:nil)) else{return event}
+        let dx=event.scrollingDeltaX,dy=event.scrollingDeltaY
+        if event.hasPreciseScrollingDeltas {
+          if event.phase == .began {self.travel=0}
+          guard abs(dx)>abs(dy) else{return event}
+          self.travel+=dx
+          if abs(self.travel)>=54 {
+            self.action?(self.travel<0 ? 1:-1)
+            self.travel=0
+          }
+        } else {
+          let delta=abs(dx)>abs(dy) ? dx:dy
+          if delta != 0 {self.action?(delta<0 ? 1:-1)}
+        }
+        return nil
+      }
+    }
+  }
+  func makeNSView(context:Context)->Target {Target()}
+  func updateNSView(_ view:Target,context:Context){view.action=move}
+  static func dismantleNSView(_ view:Target,coordinator:()) {
+    if let monitor=view.monitor {NSEvent.removeMonitor(monitor);view.monitor=nil}
+    view.action=nil
+  }
+}
+
+struct SleeveBrowser:View {
+  let p:Player
+  let cards:[MusicCard]
+  @Binding var selection:String?
+  let play:(MusicCard)->Void
+  @Environment(\.accessibilityReduceMotion) var reduced
+  @FocusState var focused:Bool
+  var index:Int {selection.flatMap {id in cards.firstIndex{$0.id==id}} ?? 0}
+  func move(_ by:Int) {
+    guard !cards.isEmpty else{return}
+    let next=min(cards.count-1,max(0,index+by))
+    withAnimation(reduced ? nil:.smooth(duration:0.22)){selection=cards[next].id}
+  }
+  private func tile(_ position:Int,_ i:Int,_ step:CGFloat)->some View {
+    let distance=position-i
+    let item=cards[position]
+    return Button {
+      focused=true
+      move(distance)
+    } label:{
+      Group {
+        if let track=item.track, track.file != nil || track.source=="Preview" {
+          SavedCover(p:p,item:track).scaleEffect(104.0/48).frame(width:104,height:104)
+        } else {CoverThumb(path:item.image,size:104)}
+      }.overlay(alignment:.bottomTrailing) {
+          if let uri=p.uri,uri==item.id {
+            SwiftUI.Image(systemName:"waveform").padding(6).background(.black.opacity(0.7),in:.circle)
+          }
+        }
+    }.buttonStyle(.plain).accessibilityLabel(item.title+", "+item.subtitle)
+      .accessibilityAddTraits(position==i ? .isSelected:[])
+      .scaleEffect(reduced || distance==0 ? 1:0.82)
+      .rotation3DEffect(.degrees(reduced || distance==0 ? 0:(distance < 0 ? 28.0 : -28.0)),axis:(x:0,y:1,z:0))
+      .opacity(distance==0 ? 1:max(0.3,1-0.18*Double(abs(distance))))
+      .offset(x:CGFloat(distance)*step)
+      .zIndex(-Double(abs(distance)))
+  }
+  var body:some View {
+    if !cards.isEmpty {
+      let i=index
+      let card=cards[i]
+      VStack(spacing:5) {
+        HStack(spacing:10) {
+          Button("Previous cover",systemImage:"chevron.left"){move(-1)}.disabled(i==0)
+          GeometryReader { proxy in
+            let step:CGFloat = min(118,max(82,proxy.size.width/5))
+            ZStack {
+              ForEach(max(0,i-5)..<min(cards.count,i+6),id:\.self) { position in
+                tile(position,i,step)
+              }
+            }.frame(width:proxy.size.width,height:112).clipped()
+              .background(CoverWheel { delta in move(delta) })
+          }.frame(height:112)
+          Button("Next cover",systemImage:"chevron.right"){move(1)}.disabled(i==cards.count-1)
+        }.labelStyle(.iconOnly).buttonStyle(.glass)
+        HStack {
+          Text("\(i+1) / \(cards.count)").monospacedDigit().foregroundStyle(.secondary)
+          Text(card.title).fontWeight(.semibold)
+          Text(card.subtitle).foregroundStyle(.secondary)
+          Button("Play",systemImage:"play.fill"){play(card)}.buttonStyle(.glass)
+        }.lineLimit(1)
+      }.padding(10).scarrlettGlass(20).focusable().focused($focused)
+        .onAppear {if selection==nil {selection=cards.first?.id};focused=true}
+        .onKeyPress(.leftArrow){move(-1);return .handled}
+        .onKeyPress(.rightArrow){move(1);return .handled}
+        .onKeyPress(.return){play(card);return .handled}
+        .accessibilityAdjustableAction {move($0 == .increment ? 1:-1)}
+    }
+  }
+}
+
+private struct SearchLead:View {
+  let p:Player
+  let page:Page
+  let song:MusicCard?
+  @ViewBuilder var profile:some View {
+    if let artist=page.artist {
+      Button {p.browser.open(artist,player:p)} label:{
+        HStack(spacing:12){
+          CoverThumb(path:artist.image,size:52,round:true)
+          VStack(alignment:.leading,spacing:4) {
+            Text(artist.title).font(.headline)
+            Label("View Artist",systemImage:"arrow.up.right").font(.caption).foregroundStyle(.secondary)
+          }.lineLimit(1)
+          Spacer(minLength:0)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain)
+    }
+  }
+  @ViewBuilder var recording:some View {
+    if let song { SongCell(p:p,card:song) }
+  }
+  var body:some View {
+    VStack(alignment:.leading,spacing:6) {
+      ViewThatFits(in:.horizontal) {
+        HStack(spacing:16){
+          if page.artistFirst {profile.frame(minWidth:225);Divider().frame(height:44)}
+          recording.frame(minWidth:375)
+          if page.artist != nil && !page.artistFirst {Divider().frame(height:44);profile.frame(minWidth:225)}
+        }
+        VStack(alignment:.leading){profile;recording}
+      }
+      if let credits=song?.credits,credits.count>1 {
+        ScrollView(.horizontal){
+          HStack {ForEach(credits){ artist in
+            Button(artist.title){p.browser.open(artist,player:p)}.buttonStyle(.glass)
+          }}
+        }.scrollIndicators(.never)
+      }
+    }.padding(12).scarrlettGlass(20)
+  }
+}
+
+private struct SongResults:View {
+  let p:Player
+  @Bindable var page:Page
+  let cards:[MusicCard]
+  @AppStorage("browseCovers143") var covers=false
+  @State private var limit=60
+  var body:some View {
+    let context=page.isSearch ? []:cards.songs
+    ScrollViewReader { reader in
+      ScrollView {
+        LazyVStack(alignment:.leading,spacing:4) {
+          if page.isSearch && !covers {
+            SearchLead(p:p,page:page,song:cards.first)
+            if cards.count>1 {Text("Other matches").font(.headline).padding(.top,8)}
+          }
+          ForEach(cards.prefix(limit).dropFirst(page.isSearch && !covers ? 1:0)) { card in
+            SongCell(p:p,card:card,context:context,condensed:covers,browse:covers ? {page.selectedSong=card.id}:nil)
+              .background(Color(rgb:p.accent).opacity(covers && card.id==(page.selectedSong ?? cards.first?.id) ? 0.16:0),in:.rect(cornerRadius:12))
+
+              .id(card.id)
+              .onAppear {if limit<cards.count, card.id==cards[limit-1].id {limit+=60}}
+          }
+          if !page.popular.isEmpty,let artist=page.artist {
+            Text("More by "+artist.title).font(.headline).padding(.top,12)
+            ForEach(page.popular){item in SongCell(p:p,card:item)}
+          }
+        }.scrollTargetLayout()
+      }.scrollPosition(id:$page.topSong,anchor:.top)
+      .safeAreaInset(edge:.top,spacing:6){
+        if covers {
+          SleeveBrowser(p:p,cards:cards,selection:$page.selectedSong){card in
+            if let track=card.track,!context.isEmpty {p.browser.play(context,at:track,player:p)}
+            else {p.browser.open(card,player:p)}
+          }
+        }
+      }
+      .onAppear {
+        if let i=cards.firstIndex(where:{$0.id==page.topSong}) {limit=max(limit,i+60)}
+      }
+      .onChange(of:page.selectedSong){_,value in
+        guard covers,let value,let i=cards.firstIndex(where:{$0.id==value}) else{return}
+        limit=max(limit,i+60)
+        reader.scrollTo(value,anchor:.top)
+      }
+    }
   }
 }

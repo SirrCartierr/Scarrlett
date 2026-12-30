@@ -131,7 +131,7 @@ struct StylePanel: View {
         .contentShape(Rectangle())
         .foregroundStyle(.white)
         .background(.black.opacity(0.52), in:shape)
-        .glassEffect(.regular, in:shape)
+        .scarrlettGlass(23)
         .shadow(color:.black.opacity(0.24), radius:20, y:8)
         .position(x:frame.midX, y:frame.midY)
         .zIndex(1)

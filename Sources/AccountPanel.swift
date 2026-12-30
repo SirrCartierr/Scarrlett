@@ -914,8 +914,8 @@ private struct SettingsGlass: ViewModifier {
             colors: [.white.opacity(0.105), .white.opacity(0.025)], startPoint: .topLeading,
             endPoint: .bottomTrailing), in: shape
         )
-        .background(.black.opacity(0.21), in: shape)
-        .glassEffect(.clear.interactive(interactive), in: shape)
+        .background(.black.opacity(0.10), in: shape)
+        .glassEffect(.regular.interactive(interactive), in: shape)
         .overlay(
           shape.strokeBorder(
             LinearGradient(

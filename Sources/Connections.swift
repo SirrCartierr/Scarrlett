@@ -430,10 +430,6 @@ struct ConnectionButton: ButtonStyle {
 }
 extension View {
   fileprivate func connectionPanel() -> some View {
-    self.background(.white.opacity(0.045), in: .rect(cornerRadius: 18)).glassEffect(
-      .regular, in: .rect(cornerRadius: 18)
-    ).overlay {
-      RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false)
-    }
+    self.scarrlettGlass(18)
   }
 }
