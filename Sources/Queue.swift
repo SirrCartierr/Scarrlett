@@ -9,6 +9,8 @@ extension LikedTrack {
 struct TrackQueue {
   private(set) var original = [LikedTrack]()
   private(set) var items = [LikedTrack]()
+  // Explicit requests form a stable prefix until the listener drags a row.
+  private var requests = Set<String>()
   var shuffled = false {
     didSet {
       guard oldValue != shuffled else { return }
@@ -17,14 +19,25 @@ struct TrackQueue {
     }
   }
   private mutating func randomize() {
-    items.shuffle()
-    if items.count > 1 && items.map(\.queueID) == original.map(\.queueID) { items.swapAt(0,1) }
+    let start = items.prefix { requests.contains($0.queueID) }.count
+    guard items.count - start > 1 else { return }
+    items[start...].shuffle()
+    if items.map(\.queueID) == original.map(\.queueID) { items.swapAt(start,start+1) }
   }
   mutating func replace(_ list:[LikedTrack]) {
+    requests.removeAll()
     var ids = Set<String>()
     original = list.filter { ids.insert($0.queueID).inserted }
     items = original
     if shuffled { randomize() }
+  }
+  mutating func request(_ track: LikedTrack, first: Bool) {
+    if !first && requests.contains(track.queueID) { return }
+    remove(track)
+    let position = first ? 0 : requests.count
+    original.insert(track, at: position)
+    items.insert(track, at: position)
+    requests.insert(track.queueID)
   }
   mutating func insert(_ track:LikedTrack, first:Bool) {
     if first {
@@ -37,12 +50,14 @@ struct TrackQueue {
     }
   }
   mutating func remove(_ item:LikedTrack) {
+    requests.remove(item.queueID)
     original.removeAll { $0.queueID == item.queueID }
     items.removeAll { $0.queueID == item.queueID }
   }
   mutating func move(_ id:String, to target:String) {
     guard let i = items.firstIndex(where: { $0.queueID == id }),
       let j = items.firstIndex(where: { $0.queueID == target }), i != j else { return }
+    requests.removeAll()
     items.insert(items.remove(at:i),at:j)
     if !shuffled { original = items }
     else if let from=original.firstIndex(where:{$0.queueID == id}) {
@@ -60,14 +75,14 @@ extension Player {
   func enqueue(_ item:LikedTrack, first:Bool = false) {
     guard item.queueID != uri else { return }
     radio.remove(item)
-    manual.insert(item,first:first)
+    manual.request(item,first:first)
     if waitingForRadio { nextStream() } else { prepareNext() }
   }
   func removeQueued(_ item:LikedTrack) {
     manual.remove(item)
     radio.remove(item)
     omitted.insert(item.queueID)
-    if preparingID == item.uri { cancelPreparation() }
+    prepareNext()
     if nextTrack == nil || suggested.count <= 1 { fillRadio() }
   }
   func moveQueued(_ id:String, to target:LikedTrack) {
@@ -79,6 +94,7 @@ extension Player {
       radio.insert(song,first:true)
       radio.move(id,to:target.queueID)
     } else { radio.move(id,to:target.queueID) }
+    prepareNext()
   }
   func clearQueue() {
     manual.replace([])

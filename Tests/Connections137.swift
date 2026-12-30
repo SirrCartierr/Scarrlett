@@ -25,6 +25,9 @@ import SwiftUI
         .utf8)
     let imported = try TransferList.archive(file)
     precondition(imported.count == 1 && imported[0].tracks.count == 1)
+    let archive = try TransferList.archive(Data(
+      #"{"playlists":[{"name":"Été","items":[{"track":{"trackName":"Ångström","artistName":"一"}},{"track":{"trackName":"Zürich","artistName":"二"}}]}]}"#.utf8))
+    precondition(archive.first?.name == "Été" && archive.first?.tracks.map(\.title) == ["Ångström","Zürich"])
     let request = "GET /spotify?code=test&state=match HTTP/1.1\r\n\r\n"
     precondition(LoginCallback.parse(request, path: "spotify", state: "wrong") == nil)
     precondition(LoginCallback.parse(request, path: "spotify", state: "match") == "test")
@@ -93,6 +96,22 @@ import SwiftUI
     print(
       "PASS guest multi-import, CSV quoting and Unicode, JSON, corrections, duplicate tracks, skipped rows and history"
     )
+    let cancelled = Task { @MainActor in
+      try await migration.prepare(groups) { _ in
+        try await Task.sleep(for:.seconds(1))
+        return [recording]
+      }
+    }
+    await Task.yield()
+    cancelled.cancel()
+    do { try await cancelled.value; preconditionFailure("Expected cancellation") }
+    catch is CancellationError {}
+    precondition(migration.review.isEmpty && migration.progress == nil && p.library.mixes.count == 2)
+    try await migration.prepare([groups[0]]) { _ in [recording] }
+    migration.skipRepeats = true
+    migration.save(p)
+    precondition(migration.history.first?.count == 1 && migration.history.first?.skipped == 2)
+    print("PASS cancellation and deduplicated guest save")
     let song = SongInfo(title: "Fixture", artist: "Test", album: "Sample", duration: 80)
     let item = Listen(id: UUID(), song: song, start: 100)
     let brainz = ListenAccount(token: "fixture", server: "https://mock.invalid")

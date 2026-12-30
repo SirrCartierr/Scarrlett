@@ -185,6 +185,29 @@ let testTracks = (0..<5).map { n in
   LikedTrack(song: SongInfo(title:"Track \(n)", artist:"Artist", album:"Album", duration:100),
              source:"YouTube Music",uri:"TestTrack0\(n)",file:nil)
 }
+var priority = TrackQueue()
+priority.replace(Array(testTracks.prefix(2)))
+priority.request(testTracks[2],first:false)
+priority.request(testTracks[3],first:false)
+priority.request(testTracks[4],first:true)
+priority.request(testTracks[2],first:false)
+let ordered = [4,2,3,0,1].map { testTracks[$0].queueID }
+precondition(priority.items.map(\.queueID) == ordered)
+priority.shuffled = true
+precondition(priority.items.prefix(3).map(\.queueID) == Array(ordered.prefix(3)))
+priority.shuffled = false
+precondition(priority.items.map(\.queueID) == ordered)
+priority.remove(testTracks[4])
+priority.request(testTracks[1],first:false)
+precondition(priority.items.map(\.queueID) == [2,3,1,0].map { testTracks[$0].queueID })
+func solidCover(_ color:NSColor) -> NSImage {
+  NSImage(size:NSSize(width:32,height:32),flipped:false) { rect in
+    color.setFill();rect.fill();return true
+  }
+}
+precondition(CoverContrast.dim(solidCover(.white)) > 0.6)
+precondition(CoverContrast.dim(solidCover(.black)) == 0 && CoverContrast.dim(nil) == 0)
+print("PASS manual FIFO, Play Next, shuffled requests, cover luminance")
 let q = Player(likes: savedArt)
 q.select("YouTube Music")
 q.autoplay = true

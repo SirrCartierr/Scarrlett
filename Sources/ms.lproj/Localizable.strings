@@ -227,3 +227,6 @@
 "Connect Spotify above to use a link to your own playlist. File imports work for everyone." = "Sambungkan Spotify untuk menggunakan pautan senarai main anda. Semua orang boleh mengimport fail.";
 "Copy a playlist link from Spotify’s Share menu. Song, album and shortened links aren’t supported." = "Salin pautan senarai main daripada menu Kongsi Spotify. Pautan lagu, album dan pautan pendek tidak disokong.";
 "Spotify playlist URL" = "URL senarai main Spotify";
+"Hold to remove from Liked Songs, or click to confirm" = "Tekan lama untuk mengeluarkan lagu daripada Lagu Disukai, atau klik untuk mengesahkan";
+"Remove from Liked Songs?" = "Keluarkan daripada Lagu Disukai?";
+"Import JSON or CSV instead" = "Import JSON atau CSV sebagai alternatif";

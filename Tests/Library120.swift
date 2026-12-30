@@ -120,7 +120,7 @@ import SwiftUI
     let proof=URL(fileURLWithPath:".build/v1/library")
     try FileManager.default.createDirectory(at:proof,withIntermediateDirectories:true)
     func shot<V:View>(_ v:V,_ name:String,_ w:CGFloat,_ h:CGFloat)throws {
-      let host=NSHostingView(rootView:v.environment(\.colorScheme,.dark).background(Color(rgb:0x1a1517)))
+      let host=NSHostingView(rootView:v.environment(ConnectionHub()).environment(\.colorScheme,.dark).background(Color(rgb:0x1a1517)))
       host.frame=NSRect(x:0,y:0,width:w,height:h)
       let win=NSWindow(contentRect:host.bounds,styleMask:[.borderless],backing:.buffered,defer:false)
       win.appearance=NSAppearance(named:.darkAqua);win.contentView=host
@@ -225,7 +225,7 @@ import SwiftUI
     precondition(second.integer(forKey:"profileAccent")==0x113355)
     precondition(SettingItem.matches("Équaliser")==[.eq] && SettingItem.matches("log masuk google")==[.sync])
     let integrated=Deck(p:player,accounts:accounts).defaultAppStorage(defaults)
-    let host=NSHostingView(rootView:integrated)
+    let host=NSHostingView(rootView:integrated.environment(ConnectionHub()))
     let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1060,height:686),styleMask:[.titled],backing:.buffered,defer:false)
     window.contentView=host
     host.layoutSubtreeIfNeeded()

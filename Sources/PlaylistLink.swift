@@ -36,7 +36,7 @@ enum PlaylistProblem: LocalizedError {
   case ownership, empty
   var errorDescription: String? {
     switch self {
-    case .ownership: return "Choose a playlist you own on the connected Spotify account."
+    case .ownership: return "Editorial and other people’s playlists are unsupported. Choose your own playlist or import JSON or CSV."
     case .empty: return "This playlist has no supported tracks."
     }
   }
@@ -108,7 +108,7 @@ struct LinkPanel: View {
           guard let text = NSPasteboard.general.string(forType: .string),
             let pasted = PlaylistLink(text)
           else {
-            model.message = "Copy a full Spotify playlist link first."
+            model.message = "Use a full playlist link or import JSON or CSV. Short links are unsupported."
             return
           }
           model.message = ""
@@ -122,6 +122,9 @@ struct LinkPanel: View {
           model.message = ""
         }
         .accessibilityLabel("Spotify playlist URL")
+      if (!model.linkText.isEmpty || !model.message.isEmpty) && !model.migration.busy && model.migration.review.isEmpty {
+        Button("Import JSON or CSV instead") { model.migration.choose() }.disabled(model.busy)
+      }
       if valid == nil && !model.linkText.isEmpty {
         Text(
           "Copy a playlist link from Spotify’s Share menu. Song, album and shortened links aren’t supported."

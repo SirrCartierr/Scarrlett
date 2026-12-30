@@ -178,6 +178,19 @@ private struct VisibilityProbe:NSViewRepresentable {
   }
   func updateNSView(_ nsView:Probe,context:Context) {}
 }
+// Sample once per artwork change, never on the animation clock.
+enum CoverContrast {
+  static func dim(_ image: NSImage?) -> Double {
+    guard let cg = image?.cgImage(forProposedRect:nil,context:nil,hints:nil),
+          let ctx = CGContext(data:nil,width:12,height:12,bitsPerComponent:8,bytesPerRow:12,
+            space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue),
+          let bytes = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+    ctx.interpolationQuality = .medium
+    ctx.draw(cg,in:CGRect(x:0,y:0,width:12,height:12))
+    let light = (0..<144).reduce(0.0) { $0 + Double(bytes[$1]) } / (144 * 255)
+    return min(0.66,max(0,(light - 0.40) * 1.1))
+  }
+}
 struct Aura: View {
   @AppStorage("flatBackdrop") private var flat=false
   let p: Player
@@ -192,6 +205,7 @@ struct Aura: View {
   @State private var visible=false
   @State private var economise=ProcessInfo.processInfo.economise
   @State private var displayed:NSImage?
+  @State private var coverDim = 0.0
   @State private var drift=false
   private var animate:Bool { visible && motion && !reduceMotion && !economise && !miniature }
   private var art:NSImage? { displayed ?? p.cover }
@@ -230,7 +244,7 @@ struct Aura: View {
                 .frame(width:w,alignment:.leading)
             }
             LinearGradient(colors:[.black.opacity(0.18),.black.opacity(0.06),.black.opacity(0.48)],startPoint:.top,endPoint:.bottom)
-            Color.black.opacity(max(contrast == .increased ? 0.64:0,1-brightness))
+            Color.black.opacity(max(contrast == .increased ? 0.64:0,1-brightness,coverDim))
           }.saturation(look == .spicy ? 0.1:1)
             .id(ObjectIdentifier(art)).transition(.opacity)
         }
@@ -251,7 +265,10 @@ struct Aura: View {
           if p.cover == nil && displayed != nil && p.streaming {
             try? await Task.sleep(for:.milliseconds(550))
           }
-          if !Task.isCancelled { displayed=p.cover }
+          if !Task.isCancelled {
+            coverDim = CoverContrast.dim(p.cover)
+            displayed=p.cover
+          }
         }
         .task(id:animate && art != nil && !solid) {
           guard animate,art != nil,!solid else { return }

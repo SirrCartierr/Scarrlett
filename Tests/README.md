@@ -2,6 +2,20 @@
 
 Run these commands from the repository root on macOS 26 or later with Xcode 26 or later installed. [Read the 1.1.8 measurements](../Update-1.1.8.md) for the earlier release.
 
+## 1.4.1 · build 39
+
+Run these on a Mac with an audio output available. Use separate runs for the audio checks.
+
+```sh
+bash Tests/run.sh
+for test in Connections137 Lyrics131 Regression Library120 Sound135 FullPlayback Playback141; do
+  bash Tests/ui.sh Sources "$test" "$test" -Onone || exit 1
+done
+bash Tests/ui.sh Sources Signal141 signal141 -Onone -D CHECK141
+```
+
+Playback141 feeds three copies of the built-in preview through the range loader. It checks post-seek line timing, output after 30 seconds and automatic advance. FullPlayback separately injects a silent tail. Signal141 uses a test-only pre-mute tap to compare render timestamps at two local file boundaries with crossfade disabled. The signal test measures the renderer, not speaker latency. None of these tests verifies a live singer or a third-party stream.
+
 ## 1.3.1 · build 26
 
 Run `bash Tests/ui.sh Sources Lyrics131 Lyrics131 -Onone -D OFFLINE` for both local cache versions, 18 variant switches, timing trims, priority, a simulated remote style update and persistence. The Regression, Library120, integrated Scenes and Tests/run.sh harnesses passed alongside the new fixtures. The 750 and 1060 pt Lyrics renders show the playback bar. The matched five-width player renders and mini layout were captured. All four lyric boundary checks reported zero differences in 4,884 samples each.

@@ -229,11 +229,19 @@ import UniformTypeIdentifiers
       if source == "Local", index+1 < tracks.count {
         let start = index+1
         if shuffle {
-          unshuffled = tracks
+          unshuffled = Array(tracks[start...])
           tracks[start...].shuffle()
+          if tracks[start...].elementsEqual(unshuffled), let other = tracks[start...].firstIndex(where: { $0 != tracks[start] }) {
+            tracks.swapAt(start,other)
+          }
         } else if !unshuffled.isEmpty {
-          let rest = Set(tracks[start...])
-          tracks.replaceSubrange(start...,with:unshuffled.filter { rest.contains($0) })
+          var remaining = Dictionary(grouping: tracks[start...], by: { $0 }).mapValues(\.count)
+          let restored = unshuffled.filter { url in
+            guard let count = remaining[url], count > 0 else { return false }
+            remaining[url] = count - 1
+            return true
+          }
+          if restored.count == tracks.count-start { tracks.replaceSubrange(start...,with:restored) }
         }
       }
       validateNext()
@@ -298,7 +306,7 @@ import UniformTypeIdentifiers
     queuedLocal?.configure(storage)
   }
   private func transition(_ current:any FilePlayback) {
-    guard current is LocalDeck,source=="Local",!repeatOne,tracks.indices.contains(index+1) else {
+    guard let current = current as? LocalDeck,source=="Local",!repeatOne,tracks.indices.contains(index+1) else {
       if queuedLocal != nil {resetTransitions()}
       return
     }
@@ -310,7 +318,7 @@ import UniformTypeIdentifiers
       let remaining=current.duration-current.currentTime
       overlap=max(0,min(fade,remaining-0.04,current.duration/2,next.duration/2))
       next.volume=overlap>0 ? 0:Float(volume)/100
-      if next.start(after:max(0,remaining-overlap)){ queuedLocal=next }
+      if next.start(after:max(0,remaining-overlap), deadline:current.endHostTime(overlap:overlap)){ queuedLocal=next }
     }
     if let next=queuedLocal,overlap>0 {
       let ratio=Float(min(1,max(0,remain/overlap)))
@@ -750,7 +758,7 @@ import UniformTypeIdentifiers
       case .previous:
         if time > 3 || history.isEmpty { seek(0) }
         else if let prior = history.popLast() {
-          if let current { manual.insert(current,first:true) }
+          if let current { manual.request(current,first:true) }
           playStream(prior, remember: false)
         }
       case .toggle:
@@ -1625,6 +1633,14 @@ extension AVAudioPlayer:FilePlayback {}
       band.bypass=false
     }
     configure(defaults)
+    #if CHECK141
+    // Offline regression harness measures decoded signal before muting the test output.
+    engine.mainMixerNode.outputVolume = 0
+    let fileID = url.lastPathComponent
+    eq.installTap(onBus:0,bufferSize:512,format:nil) { @Sendable buffer, stamp in
+      Signal141.capture(fileID,buffer,stamp)
+    }
+    #endif
     engine.prepare()
   }
   func configure(_ d:UserDefaults){
@@ -1662,7 +1678,16 @@ extension AVAudioPlayer:FilePlayback {}
     return max(-18,min(6,-18-10*log10(Float(energy/Double(count))),-1-20*log10(peak)))
   }
   func play()->Bool {start(after:0)}
-  func start(after delay:Double)->Bool {
+  // Use the outgoing node's timeline. A render callback can be several
+  // buffers ahead of wall time, and starting a second engine takes time.
+  func endHostTime(overlap: Double) -> UInt64? {
+    guard isPlaying, let stamp = node.lastRenderTime, stamp.isHostTimeValid,
+          let elapsed = node.playerTime(forNodeTime:stamp), elapsed.sampleRate > 0 else { return nil }
+    let left = duration - base - Double(elapsed.sampleTime) / elapsed.sampleRate - overlap
+    guard left > 0 else { return nil }
+    return stamp.hostTime + AVAudioTime.hostTime(forSeconds:left)
+  }
+  func start(after delay:Double, deadline:UInt64? = nil)->Bool {
     guard !isPlaying else{return true}
     let frame=Int64(base*file.processingFormat.sampleRate)
     guard frame<file.length else{return false}
@@ -1676,7 +1701,11 @@ extension AVAudioPlayer:FilePlayback {}
       }
     }
     isPlaying=true
-    if delay>0 {node.play(at:AVAudioTime(hostTime:mach_absolute_time()+AVAudioTime.hostTime(forSeconds:delay)))}
+    if let deadline, deadline > mach_absolute_time() {
+      node.play(at:AVAudioTime(hostTime:deadline))
+    } else if deadline == nil && delay>0 {
+      node.play(at:AVAudioTime(hostTime:mach_absolute_time()+AVAudioTime.hostTime(forSeconds:delay)))
+    }
     else {node.play()}
     return true
   }

@@ -248,6 +248,33 @@ struct LyricFinder: View {
   }
 }
 
+private struct GuardedHeart: View {
+  let title: String
+  let tint: Color
+  let remove: () -> Void
+  @State private var confirm = false
+  @State private var held = false
+
+  var body: some View {
+    Button {
+      if !held { confirm = true }
+    } label: {
+      Image(systemName:"heart.fill").foregroundStyle(tint)
+    }
+    .simultaneousGesture(LongPressGesture(minimumDuration:0.8).onEnded { _ in
+      held = true
+      confirm = false
+      remove()
+    })
+    .help("Hold to remove from Liked Songs, or click to confirm")
+    .accessibilityLabel("Unlike " + title)
+    .alert("Remove from Liked Songs?", isPresented:$confirm) {
+      Button("Cancel",role:.cancel) {}
+      Button("Remove",role:.destructive,action:remove)
+    } message: { Text(title) }
+  }
+}
+
 struct TrackActions: View {
   let p: Player
   let song: SongInfo
@@ -293,13 +320,17 @@ struct TrackActions: View {
         }
         .onDisappear { if hover { NSCursor.pop(); hover = false } }
         .animation(reduced ? nil:.easeOut(duration:0.16),value:hover)
-      Button {
-        p.rate(rating == 1 ? 0 : 1)
-      } label: {
-        Image(systemName: rating == 1 ? "heart.fill" : "heart").foregroundStyle(
-          rating == 1 ? Color(rgb:p.accent) : .white)
-      }.help("Like in Scarrlett").accessibilityLabel("Like in Scarrlett").accessibilityValue(
-        rating == 1 ? "On" : "Off")
+      if rating == 1 {
+        let identity = p.uri ?? song.key
+        GuardedHeart(title:song.title,tint:Color(rgb:p.accent)) {
+          guard (p.uri ?? p.info?.key) == identity, p.rating == 1 else { return }
+          p.rate(0)
+        }.id(identity)
+      } else {
+        Button { p.rate(1) } label: {
+          Image(systemName:"heart").foregroundStyle(.white)
+        }.help("Like in Scarrlett").accessibilityLabel("Like in Scarrlett").accessibilityValue("Off")
+      }
       if !compact {
         Button {
           p.rate(rating == -1 ? 0 : -1)
@@ -585,11 +616,9 @@ struct LikedSongs: View {
                 ) { p.enqueue(item) }.labelStyle(.iconOnly).disabled(added).help(
                   "Add to Scarrlett queue")
               }
-              Button {
+              GuardedHeart(title:item.song.title,tint:Color(rgb:p.accent)) {
                 p.likes.remove(item)
-              } label: {
-                Image(systemName: "heart.fill").foregroundStyle(.tint).padding(6)
-              }.accessibilityLabel("Unlike " + item.song.title).help("Remove from Liked Songs")
+              }.padding(6)
             }.contextMenu{PlaylistAction(player:p,track:item)}.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
               .background(.white.opacity(current ? 0.15 : 0.055), in: .rect(cornerRadius: 16))
           }

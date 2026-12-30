@@ -117,6 +117,7 @@ struct Deck: View {
   @State private var editor:StyleEdit?
   @State private var showWait=false
   @State private var queue = false
+  @State private var narrowQueue = false
   @State private var focus = false
   @FocusState private var typing:Bool
   @AppStorage("profile.photo") private var profileData=Data()
@@ -165,7 +166,7 @@ struct Deck: View {
     withAnimation(motion) {
       if typing || d.showingSuggestions { closeSearch() }
       else if focus { focus = false }
-      else if queue && !d.now { queue = false }
+      else if queue { queue = false }
       else { d.back() }
     }
   }
@@ -333,9 +334,19 @@ struct Deck: View {
       header
       HStack(spacing:18) {
         pages.frame(maxWidth:.infinity,maxHeight:.infinity)
-        if queue && p.info != nil {
+        if queue && !narrowQueue && p.info != nil {
           QueuePanel(p:p,close:{ withAnimation(motion) { queue = false } },openFiles:openFiles)
             .transition(.move(edge:.trailing).combined(with:.opacity))
+        }
+      }
+      .onGeometryChange(for:Bool.self) { $0.size.width < 840 } action: { narrow in
+        narrowQueue = narrow
+        if narrow { queue = false }
+      }
+      .overlay(alignment:.trailing) {
+        if narrowQueue && queue && p.info != nil {
+          QueuePanel(p:p,close:{ queue = false },openFiles:openFiles)
+            .background(.ultraThickMaterial,in:.rect(cornerRadius:20))
         }
       }
       .overlay(alignment:.bottom) {

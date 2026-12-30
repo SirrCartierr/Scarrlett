@@ -227,3 +227,6 @@
 "Connect Spotify above to use a link to your own playlist. File imports work for everyone." = "Connect Spotify above to use a link to your own playlist. File imports work for everyone.";
 "Copy a playlist link from Spotify’s Share menu. Song, album and shortened links aren’t supported." = "Copy a playlist link from Spotify’s Share menu. Song, album and shortened links aren’t supported.";
 "Spotify playlist URL" = "Spotify playlist URL";
+"Hold to remove from Liked Songs, or click to confirm" = "Hold to remove from Liked Songs, or click to confirm";
+"Remove from Liked Songs?" = "Remove from Liked Songs?";
+"Import JSON or CSV instead" = "Import JSON or CSV instead";

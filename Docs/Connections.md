@@ -1,4 +1,4 @@
-# Connections and color in Scarrlett 1.4.0
+# Connections and color in Scarrlett 1.4.1
 
 Press ⌘, and choose **Connections** below Account & Sync. All sharing starts off. For each service, use the account you want to receive your activity. Keep secrets in the app’s secure fields. Never paste them into issues, chat or a public repository.
 

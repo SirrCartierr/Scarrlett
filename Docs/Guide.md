@@ -38,7 +38,7 @@ Listening time counts active local and stream playback on this Mac from preview 
 
 ## Your library in 1.2.0 preview 4
 
-Select **Library** in the top bar. On a narrow window it’s the books icon. The first section is **Liked Songs**. Click a song to play it, the list-plus button to add a streaming song to a playlist, or the heart to remove a like. The search field beside Library filters the current section. The top search bar still searches the online catalogue.
+Select **Library** in the top bar. On a narrow window it’s the books icon. The first section is **Liked Songs**. Click a song to play it, the list-plus button to add a streaming song to a playlist, or the heart to confirm removal of a like. The search field beside Library filters the current section. The top search bar still searches the online catalogue.
 
 Switch sections with the buttons below the heading. When the queue leaves less space, use the section menu. **Albums**, **Artists** and **Saved Playlists** hold bookmarks. **Playlists** holds your own lists. The app keeps your place while you visit another tab or Now Playing.
 
@@ -68,7 +68,9 @@ Scarrlett 1.3.0 checks GitHub daily for stable releases. Use **More → Updates*
 
 ## Queue and playback
 
-Open a song’s menu to choose Play Next or Add to Queue. Use ⌘U for the queue. Drag a handle onto another row to reorder, use the minus button to remove, or select a queued song to play it immediately. Starting an album or playlist replaces Up Next with the remaining tracks in that collection.
+Open a song’s menu to choose Play Next or Add to Queue. Use ⌘U for the queue. Drag a handle onto another row to reorder, use the minus button to remove, or select a queued song to play it immediately. Manual additions stay ahead of the remaining collection in arrival order. Play Next takes precedence. Dragging a row makes the edited order the new baseline. With lyrics open, narrowing the window closes the side panel. Press ⌘U again to open a compact overlay. Hold a filled heart for 0.8 seconds or click and confirm to remove a like. Bright backgrounds automatically dim without changing your lyric colors.
+
+Starting an album or playlist replaces Up Next with the remaining tracks in that collection.
 
 Shuffle changes the remaining order. Turn it off to restore the original order of tracks still waiting. Repeat cycles through All, One and Off. Repeat takes priority over similar songs. Autoplay starts enabled for streaming, remembers its setting and fills the queue with similar music after manual selections. Switch it off to stop after the current queue finishes with Repeat off.
 
