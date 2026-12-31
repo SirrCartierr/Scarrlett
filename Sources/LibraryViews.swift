@@ -394,12 +394,44 @@ struct DiscoveryView:View {
   }
 }
 
+private struct ArtistOverview:View {
+  let p:Player
+  let page:Page
+  var body:some View {
+    ScrollView {
+      LazyVStack(alignment:.leading,spacing:18) {
+        if let songs=page.sections.first(where:{$0.cards.first?.kind == .song}) {
+          VStack(alignment:.leading,spacing:4) {
+            HStack {
+              Text("Top Songs").font(.system(size:23,weight:.bold,design:.rounded))
+              Spacer()
+              if songs.cards.count > 5 {
+                Button("See All") { p.browser.push(.all(songs)) }.buttonStyle(.glass)
+              }
+            }
+            let tracks=songs.cards.songs
+            ForEach(songs.cards.prefix(5)) { card in
+              SongCell(p:p,card:card,context:tracks)
+            }
+          }
+        }
+        ForEach([Kind.album,.playlist,.artist],id:\.self) { kind in
+          if let section=page.sections.first(where:{$0.cards.first?.kind == kind}) {
+            Rail(p:p,shelf:section)
+          }
+        }
+      }.padding(.vertical,6)
+    }
+  }
+}
+
 struct DetailView:View {
   let p:Player
   let page:Page
   @AppStorage("browseCovers143") private var covers=false
   var selection:Kind? {page.selectedKind}
   @State private var retry = 0
+  var artistPage:Bool { if case .collection(let card)=page.detail { return card.kind == .artist }; return false }
   var collection:Bool { if case .collection = page.detail { return true }; return false }
   var body:some View {
     VStack(alignment:.leading,spacing:14) {
@@ -433,7 +465,7 @@ struct DetailView:View {
             }
           } label:{Image(systemName:"ellipsis").frame(minHeight:28)}.buttonStyle(.glass).menuIndicator(.hidden).fixedSize().help("Collection options")
         }
-        if (selection ?? page.sections.first?.cards.first?.kind) == .song {
+        if !artistPage, (selection ?? page.sections.first?.cards.first?.kind) == .song {
           if covers, page.isSearch, let songs=page.sections.first(where:{$0.cards.first?.kind == .song})?.cards,
              let song=songs.first(where:{$0.id == page.selectedSong}) ?? songs.first {
             Button { p.browser.open(song,player:p) } label:{
@@ -449,7 +481,7 @@ struct DetailView:View {
           Button("Queue",systemImage:"text.append") { for t in songs { p.enqueue(t) } }.buttonStyle(.glass)
         }
       }.font(.system(size:16,weight:.semibold)).controlSize(.large)
-      if page.sections.count > 1 {
+      if !artistPage, page.sections.count > 1 {
         ScrollView(.horizontal) {
           HStack {
             ForEach(page.sections) { group in
@@ -462,7 +494,9 @@ struct DetailView:View {
           }
         }.scrollIndicators(.never)
       }
-      if let group = page.sections.first(where:{ $0.cards.first?.kind == selection }) ?? page.sections.first {
+      if artistPage && !page.sections.isEmpty {
+        ArtistOverview(p:p,page:page)
+      } else if let group = page.sections.first(where:{ $0.cards.first?.kind == selection }) ?? page.sections.first {
         if group.cards.first?.kind == .song {
           SongResults(p:p,page:page,cards:group.cards)
         } else {
@@ -521,7 +555,29 @@ struct Suggestions:View {
           }.contentShape(Rectangle()).padding(6)
         }
         if d.suggestionFailed { Text("Couldn’t load suggestions. Press Return to retry.").font(.callout) }
-        ForEach(d.visible([Shelf("Suggestions",d.suggestions)],home:false).first?.cards ?? []) { card in
+        let artists=d.suggestedArtists
+        if !artists.isEmpty {
+          ScrollView(.horizontal) {
+            HStack(spacing:10) {
+              ForEach(artists) { artist in
+                Button {
+                  d.record(d.term)
+                  d.open(artist,player:p)
+                } label:{
+                  HStack(spacing:8) {
+                    Image(systemName:"person.crop.circle.fill").font(.title2)
+                    VStack(alignment:.leading,spacing:1) {
+                      Text(artist.title).font(.headline)
+                      Text("View Artist").font(.caption).foregroundStyle(.secondary)
+                    }.lineLimit(1).frame(maxWidth:238,alignment:.leading)
+                    Image(systemName:"arrow.up.right").font(.caption)
+                  }.padding(7).background(.white.opacity(0.1),in:.rect(cornerRadius:12))
+                }
+              }
+            }
+          }.scrollIndicators(.never).frame(height:50)
+        }
+        ForEach((d.visible([Shelf("Suggestions",d.suggestions)],home:false).first?.cards ?? []).prefix(artists.isEmpty ? 5:4)) { card in
           Button {
             d.record(d.term)
             d.showingSuggestions = false
@@ -790,7 +846,7 @@ struct SleeveBrowser:View {
           if !headerPlay { Button("Play",systemImage:"play.fill"){play(card)}.buttonStyle(.glass) }
         }.lineLimit(1)
       }.padding(10).scarrlettGlass(20).focusable().focused($focused)
-        .onAppear {if selection==nil {selection=cards.first?.id};focused=true}
+        .onAppear {if selection==nil {selection=cards.first?.id}}
         .onKeyPress(.leftArrow){move(-1);return .handled}
         .onKeyPress(.rightArrow){move(1);return .handled}
         .onKeyPress(.return){play(card);return .handled}

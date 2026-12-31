@@ -32,6 +32,11 @@ import SwiftUI
     print("PASS offset, drift and conflicting timestamps")
     let duet = MusicRows.row(row, parent: nil)!
     precondition(duet.credits.map(\.id) == ["UC1", "UC2"])
+    d.suggestions=[duet]
+    precondition(d.suggestedArtists.map(\.id)==["UC1","UC2"])
+    d.suggestions=[]
+    precondition(d.suggestedArtists.isEmpty)
+    print("PASS searchable artist credits and cleared suggestions")
     let misleading = MusicCard(
       id: "false", kind: .song, title: "Twin Stars North", subtitle: "Different artist", image: nil)
     precondition(Page.ranked([misleading, duet], query: "Twin Stars North").first?.id == duet.id)
@@ -122,7 +127,7 @@ import SwiftUI
     }
     storage.set(false, forKey: "browseCovers143")
     let artistPage = Page(.collection(MusicCard(id:"UC1", kind:.artist, title:"North", subtitle:"", image:"")))
-    artistPage.sections = [Shelf("Songs", songs)]
+    artistPage.sections = [Shelf("Songs", songs), Shelf("Albums", [MusicCard(id:"album1",kind:.album,title:"Night",subtitle:"North",image:nil)])]
     artistPage.loaded = true
     artistPage.fetching = false
     d.path = [artistPage]

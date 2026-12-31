@@ -283,6 +283,14 @@ enum Detail {
     suggestTask?.cancel()
     push(.search(q))
   }
+  var suggestedArtists:[MusicCard] {
+    guard let song=visible([Shelf("Suggestions",suggestions)],home:false).first?.cards.first else{return []}
+    var artists=song.credits
+    if artists.isEmpty, let track=song.track,let id=track.artistID,!track.song.lead.isEmpty {
+      artists=[MusicCard(id:id,kind:.artist,title:track.song.lead,subtitle:"Artist",image:nil)]
+    }
+    return visible([Shelf("Artists",artists)],home:false).first?.cards ?? []
+  }
   func suggest() {
     suggestTask?.cancel()
     let text = term
@@ -296,7 +304,7 @@ enum Detail {
       do {
         let hits = try await MusicAPI.shared.get(.search(text,.song))
         guard !Task.isCancelled, term == text else { return }
-        suggestions = Array(hits.prefix(5))
+        suggestions = Array(Page.ranked(hits,query:text).prefix(5))
       } catch {
         if Task.isCancelled { return }
         suggestionFailed = true

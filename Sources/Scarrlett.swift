@@ -410,7 +410,7 @@ struct Deck: View {
   private var playerSurface: some View {
     VStack(spacing:14) {
       VStack(spacing:14) {
-      if !immersive { header }
+      header
       HStack(spacing:18) {
         pages.frame(maxWidth:.infinity,maxHeight:.infinity)
         if queue && !narrowQueue && p.info != nil {
