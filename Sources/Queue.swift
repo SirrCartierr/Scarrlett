@@ -103,6 +103,7 @@ extension Player {
   var suggested:[LikedTrack] { radio.items }
   var nextTrack:LikedTrack? { upcoming.first ?? (autoplay && !loop ? suggested.first : nil) }
   func enqueue(_ item:LikedTrack, first:Bool = false) {
+    if soundspace.request(first ? "first":"queue",item:item) {return}
     guard item.queueID != uri else { return }
     smartIDs.remove(item.queueID)
     radio.remove(item)
@@ -142,6 +143,7 @@ extension Player {
     playStream(item,advance:true)
   }
   func startCollection(_ songs:[LikedTrack], at first:LikedTrack) {
+    if soundspace.request("play",item:first) {return}
     guard let i = songs.firstIndex(where:{ $0.queueID == first.queueID }) else { return }
     smartIDs.removeAll()
     manual.replace(Array(songs.dropFirst(i+1)).filter { $0.queueID != first.queueID })
@@ -162,6 +164,7 @@ extension Player {
     radioMessage = ""
   }
   func fillRadio() {
+    guard !soundspace.following else{return}
     guard streaming, !loop, (smartMix && upcoming.count>=3 && smartIDs.isEmpty) || (autoplay && upcoming.count <= 1 && suggested.count <= 2),
           radioTask == nil, let id = uri, let seed = current else { return }
     radioMessage = "Finding similar songs…"
@@ -215,6 +218,7 @@ extension Player {
     }
   }
   func nextStream(ended:Bool = false, failed:Bool = false) {
+    if soundspace.following { if !ended && !failed {soundspace.request("next")}; return }
     if ended && repeatOne { restart(); return }
     if !ended && !failed { browser.cancelPendingPlay() }
     if loop && !failed, let current {

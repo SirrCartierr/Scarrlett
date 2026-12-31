@@ -158,6 +158,10 @@ import SwiftUI
       try await shot(Deck(p:p), "cinematic-\(width)",width,width == 750 ? 520 : 686)
     }
     storage.removeObject(forKey:"cinematicLyrics")
+    d.select(.soundspace)
+    for width in [750,1060,1300] {
+      try await shot(Deck(p:p),"space-\(width)",width,width == 750 ? 520:686)
+    }
     try await shot(Mini(p: p), "mini", 490, 98)
     print("PASS rendered search, covers, player and mini without starting playback")
   }

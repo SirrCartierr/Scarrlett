@@ -13,6 +13,13 @@ import SwiftUI
     Window("Scarrlett", id: "player") {
       Deck(p:p,accounts:accounts).modifier(ConnectionLifecycle(p:p))
         .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
+        .onOpenURL { url in
+          guard SpaceInvite(url.absoluteString) != nil else{return}
+          accounts.showingSettings=false
+          p.soundspace.invitation=url.absoluteString
+          p.browser.select(.soundspace)
+          p.browser.path=[]
+        }
         .onChange(of:ObjectIdentifier(p),initial:true){p.startClock()}
         .onChange(of:updates.panel) {
           if updates.panel {accounts.selectSettings(.general);openWindow(id:"player")}
@@ -233,7 +240,7 @@ struct Deck: View {
       }.zIndex(5)
   }
 
-  func navigation(compact:Bool) -> some View {
+  func navigation(compact:Bool,showRoomName:Bool) -> some View {
     HStack(spacing:2) {
       ForEach(Destination.allCases,id:\.self) { dest in
         Button {
@@ -243,10 +250,11 @@ struct Deck: View {
           HStack(spacing:6) {
             Image(systemName:dest.symbol)
               .foregroundStyle(dest == .library ? Color(rgb:p.accent) : dest == .player ? Color(rgb:p.accent) : .white)
-            if !compact { Text(LocalizedStringKey(dest.rawValue)) }
+            if !compact || (dest == .soundspace && showRoomName) { Text(LocalizedStringKey(dest.rawValue)) }
+            if dest == .soundspace && p.soundspace.live { Circle().fill(.green).frame(width:6,height:6) }
           }.font(.system(size:13,weight:.semibold))
             .opacity(d.active == dest && (d.now || d.path.isEmpty) ? 1:0.75)
-            .padding(.vertical,9).padding(.horizontal,compact ? 13:10).contentShape(Capsule())
+            .padding(.vertical,9).padding(.horizontal,compact ? 9:8).contentShape(Capsule())
             .background {
               if d.active == dest && (d.now || d.path.isEmpty) {
                 Capsule().fill(.white.opacity(0.17)).matchedGeometryEffect(id:"tab",in:tabs)
@@ -271,7 +279,7 @@ struct Deck: View {
         }.buttonStyle(.plain).accessibilityLabel("Scarrlett, go to Home").help("Go to Home")
         search.frame(minWidth:142,idealWidth:w * 0.24,maxWidth:310).padding(.leading,6).zIndex(2)
         Spacer(minLength:0)
-        if !focus { navigation(compact:w < 910) }
+        if !focus { navigation(compact:w < 1090,showRoomName:w >= 785) }
         Spacer(minLength:0)
         Button("Appearance and lyrics", systemImage: "slider.horizontal.3") { closeSearch(); options.toggle() }
           .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
@@ -364,6 +372,7 @@ struct Deck: View {
     ZStack {
       Color.clear.allowsHitTesting(false).accessibilityHidden(true)
       if !d.now && d.path.isEmpty {
+        if d.tab == .soundspace { SoundspacePage(p:p,room:p.soundspace) }
         if d.tab == .home { DiscoveryView(p:p,exploring:false) }
         if d.tab == .explore { DiscoveryView(p:p,exploring:true).task { await d.charts() } }
       }

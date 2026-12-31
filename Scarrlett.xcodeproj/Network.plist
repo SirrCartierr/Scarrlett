@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+  <key>CFBundleURLTypes</key>
+  <array><dict><key>CFBundleURLName</key><string>Scarrlett Soundspace</string><key>CFBundleURLSchemes</key><array><string>scarrlett</string></array></dict></array>
   <key>NSBonjourServices</key>
   <array>
     <string>_scarrlett-link._tcp</string>

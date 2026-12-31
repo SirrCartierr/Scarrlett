@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum Destination: String, CaseIterable {
-  case home = "Home", explore = "Explore", player = "Now Playing", library = "Library"
+  case home = "Home", explore = "Explore", player = "Now Playing", library = "Library", soundspace = "Soundspace"
   var symbol: String {
     switch self {
     case .home: "house.fill"
     case .explore: "safari.fill"
     case .player: "music.note"
     case .library: "books.vertical.fill"
+    case .soundspace: "person.2.fill"
     }
   }
 }

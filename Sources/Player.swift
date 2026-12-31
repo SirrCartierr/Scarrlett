@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor @Observable final class Player {
+  let soundspace=Soundspace()
   let styles:StyleBook
   let library:CollectionStore
   @ObservationIgnored var onNetworkReturn:(()->Void)?
@@ -467,6 +468,7 @@ import UniformTypeIdentifiers
     manual.replace(state.waiting.map { var item=$0.track; item.occurrence=UUID();return item })
   }
   func detach() {
+    soundspace.leave()
     companionTask?.cancel()
     onNetworkReturn=nil
     ticker?.cancel();ticker=nil;events=nil
@@ -598,6 +600,7 @@ import UniformTypeIdentifiers
     }
   }
   func select(_ name: String, autoplay: Bool = false) {
+    if name != "YouTube Music" && soundspace.active { soundspace.leave("Left Soundspace for local playback.") }
     browser.cancelPendingPlay()
     stopStream()
     cancelRadio()
@@ -801,6 +804,7 @@ import UniformTypeIdentifiers
   }
 
   func control(_ action: Control) {
+    if soundspace.forward(action) {return}
     if case .volume(let requested)=action {
       let value=max(0,min(100,requested))
       storage.set(value,forKey:"playerVolume")
@@ -1306,6 +1310,7 @@ extension Player {
       error = "Missing recording ID. Search again."
       return
     }
+    if soundspace.request("play",item:track) {return}
     if !advance { browser.cancelPendingPlay() }
     if remember, let current, current.queueID != track.queueID {
       history.append(current)
@@ -1609,6 +1614,7 @@ extension Player {
     old.cancel()
   }
   func prepareNext() {
+    guard !soundspace.following else{return}
     validateNext()
     guard onlinePath,!asleep,wantsPlayback,playing,!seeking,!repeatOne,let stream,let next=nextTrack,let id=next.uri else { return }
     let now=ProcessInfo.processInfo.systemUptime
