@@ -115,10 +115,16 @@ struct CrimsonSilk:View {
   var moving:Bool
   var interval:Double?=1.0/60
   @State private var origin=Date.now
+  @State private var elapsed:TimeInterval=0
   var body:some View {
     TimelineView(.animation(minimumInterval:interval,paused:!moving)) { context in
-      Self.frame(at:moving ? context.date.timeIntervalSince(origin):0)
+      Self.frame(at:elapsed + (moving ? max(0,context.date.timeIntervalSince(origin)):0))
     }.accessibilityHidden(true)
+      .onChange(of:moving) { _,running in
+        let now=Date.now
+        if running { origin=now }
+        else { elapsed += max(0,now.timeIntervalSince(origin)) }
+      }
   }
   // Keep the grid ordered even as a highlight rolls across a moving crest.
   // The two periods meet every 54 seconds. Dates keep tab changes phase-safe.
@@ -192,6 +198,25 @@ enum CoverContrast {
     return min(0.66,max(0,(light - 0.40) * 1.1))
   }
 }
+struct CinematicBackdrop:View {
+  let p:Player
+  let look:Look
+  @Environment(\.colorSchemeContrast) private var contrast
+  var body:some View {
+    let style=p.styles.style
+    GeometryReader { g in
+      Sleeve(p:p).frame(width:g.size.width,height:g.size.height).clipped()
+        .overlay(Color.black.opacity(max(contrast == .increased ? 0.72:0,0.54+0.46*style.dim)))
+        .overlay {
+          if style.gradient {
+            let tint=style.colours(accent:p.accent,theme:look.lyricTint,contrast:false)[1]
+            LinearGradient(colors:[tint.color.opacity(0.16),.clear,.black.opacity(0.12)],startPoint:.topLeading,endPoint:.bottomTrailing)
+          }
+        }
+    }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
 struct Aura: View {
   @AppStorage("flatBackdrop") private var flat=false
   let p: Player
@@ -208,8 +233,14 @@ struct Aura: View {
   @State private var economise=ProcessInfo.processInfo.economise
   @State private var displayed:NSImage?
   @State private var coverDim = 0.0
-  @State private var drift=false
+  private var wavesMoving:Bool { animate && (p.playing || (p.info == nil && art == nil)) }
   private var animate:Bool { visible && motion && !reduceMotion && !economise && !miniature }
+  private var waveEdges:LinearGradient {
+    LinearGradient(stops:[
+      .init(color:.clear,location:0), .init(color:.black,location:0.14),
+      .init(color:.black,location:0.86), .init(color:.clear,location:1)
+    ],startPoint:.leading,endPoint:.trailing)
+  }
   private var wash:LinearGradient {
     let ink=Color(rgb:p.accent)
     let edge=Color(rgb:p.secondaryTint ?? p.accent)
@@ -223,9 +254,10 @@ struct Aura: View {
       ZStack {
         Color(rgb:0x050304)
         if !flat && art == nil {
-          CrimsonSilk(moving:animate,interval:p.lyricInterval)
+          CrimsonSilk(moving:wavesMoving,interval:p.lyricInterval)
             .saturation(p.info == nil || p.accent==0xf07b70 ? 1:0.12)
             .colorMultiply(p.info == nil ? .white:Color(rgb:p.accent))
+            .mask { if p.info == nil { Color.white } else { waveEdges } }
           if p.info != nil {
             wash
           }
@@ -237,19 +269,21 @@ struct Aura: View {
             if solid || economise {
               wash
             } else {
+              // Keep the blurred cover centred with a fixed margin on every edge.
               Image(nsImage:art).resizable().scaledToFill().overlay(Color(rgb:p.accent).opacity(0.09))
                 .frame(width:w/4,height:h/4).clipped()
                 .blur(radius:min(15,w*0.016),opaque:true).saturation(1.65)
                 .drawingGroup(opaque:true).scaleEffect(4.8)
                 .id(ObjectIdentifier(art)).transition(.opacity)
-                .offset(x:w*(drift ? -0.075:0.075),y:h*(drift ? 0.075:-0.075))
+
               wash.opacity(0.92)
               if !miniature {
                 // The ambient mesh contains only broad waves. Keep its animated
                 // render target small even on Retina and full-screen displays.
-                CrimsonSilk(moving:animate,interval:max(1.0/30,p.lyricInterval ?? 0))
+                CrimsonSilk(moving:wavesMoving,interval:max(1.0/30,p.lyricInterval ?? 0))
                   .frame(width:w/4,height:h/4).saturation(0)
-                  .drawingGroup(opaque:true).scaleEffect(4).frame(width:w,height:h)
+                  .drawingGroup(opaque:true).scaleEffect(4.4).frame(width:w,height:h)
+                  .mask(waveEdges)
                   .blendMode(.screen).opacity(0.24).allowsHitTesting(false)
               }
             }
@@ -284,13 +318,6 @@ struct Aura: View {
           if !Task.isCancelled {
             coverDim = CoverContrast.dim(p.cover)
             displayed=p.cover
-          }
-        }
-        .task(id:animate && art != nil && !solid) {
-          guard animate,art != nil,!solid else { return }
-          while !Task.isCancelled {
-            withAnimation(.easeInOut(duration:9)) { drift.toggle() }
-            try? await Task.sleep(for:.seconds(9))
           }
         }
     }.ignoresSafeArea()

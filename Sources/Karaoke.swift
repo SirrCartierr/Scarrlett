@@ -24,7 +24,6 @@ struct PaintedVerse:View {
   let active:Bool
   let effects:Bool
   let end:Double
-  var cinematic=false
   var distance=0
   @Environment(\.colorSchemeContrast) private var contrast
   private var timed:Bool { active && s.highlight == "Timed" && !verse.original.fragments.isEmpty }
@@ -42,7 +41,7 @@ struct PaintedVerse:View {
       func render(_ ctx:inout GraphicsContext,_ litOnly:Bool) {
         ctx.withCGContext { cg in
           if sweep {
-            shape.sing(cg,at:t,quiet:cinematic ? LyricStyle.Tone(0xffffff,0.5):s.preset == .scarrlett && s.source == "Album" ? LyricStyle.Tone(0xffffff,0.54):colours[0],bright:ink,lift:effects ? s.lift:0,litOnly:litOnly)
+            shape.sing(cg,at:t,quiet:s.preset == .scarrlett && s.source == "Album" ? LyricStyle.Tone(0xffffff,0.54):colours[0],bright:ink,lift:effects ? s.lift:0,litOnly:litOnly)
           } else {
             shape.draw(cg,tone.ink,alpha:tone.opacity*alpha)
           }
@@ -195,14 +194,13 @@ private struct VerseButton:View {
   let end:Double
   let plain:Bool
   let effects:Bool
-  var cinematic=false
   let jump:()->Void
   @State private var over=false
   var body:some View {
     let active=plain || distance==0
     let bright=active
     let inactive=s.highlight=="Quiet" ? 0.68:0.91
-    let text=PaintedVerse(p:p,verse:verse,s:s,colours:colours,active:active,effects:effects && !plain,end:end,cinematic:cinematic,distance:distance)
+    let text=PaintedVerse(p:p,verse:verse,s:s,colours:colours,active:active,effects:effects && !plain,end:end,distance:distance)
     Group {
       if plain { text.accessibilityLabel(verse.line.words).textSelection(.disabled) }
       else {
@@ -220,12 +218,6 @@ private struct VerseButton:View {
           .accessibilityHint("Jump to this lyric").onHover { over=$0 }.brightness(over ? 0.07:0)
       }
     }
-    .overlay(alignment:.leading) {
-      if active && !plain && s.preset == .scarrlett && s.source=="Album" {
-        Capsule().fill(colours[1].color).frame(width:3,height:22)
-          .offset(x:-9).allowsHitTesting(false).accessibilityHidden(true)
-      }
-    }
     .opacity(bright ? 1:inactive*(abs(distance) <= 1 ? 1:0.73))
     .scaleEffect(bright || !effects ? 1:1-s.scale*(s.highlight=="Quiet" ? 0.5:1))
     .blur(radius:bright || !effects ? 0:s.blur)
@@ -236,7 +228,6 @@ private struct VerseButton:View {
 struct Karaoke:View {
   let p:Player
   let look:Look
-  var cinematic=false
   var preview=false
   var owner:Player?=nil
   @Namespace private var page
@@ -260,21 +251,7 @@ struct Karaoke:View {
   }
   @State private var layout:Layout?
   @State private var economical=ProcessInfo.processInfo.economise
-  private var style:LyricStyle {
-    var s = (owner ?? p).styles.style
-    if cinematic {
-      s.alignment = "Centre"
-      s.placement = "Centre"
-      s.source = "Fixed"
-      s.tones = [1.0,1.0,0.46,0.34,0.78].map { LyricStyle.Tone(0xffffff,$0) }
-      s.glow = 0
-      s.weight = "Heavy"
-      s.size *= 0.72
-      s.gap = 0.61
-      s.scale = 0
-    }
-    return s
-  }
+  private var style:LyricStyle { (owner ?? p).styles.style }
   private var effects:Bool { style.effectsAllowed(reduce:reduced,economical:economical) }
   private func endBrowsing() {
     resume?.cancel()
@@ -366,7 +343,7 @@ struct Karaoke:View {
                 ForEach(verses.indices,id:\.self) { i in
                   let row=verses[i]
                   let end=i+1<verses.count ? verses[i+1].line.time:max(p.duration,row.line.time+1)
-                  VerseButton(p:p,verse:row,s:s,colours:colours,distance:max(-2,min(2,i-current)),end:end,plain:plain,effects:effects,cinematic:cinematic) {
+                  VerseButton(p:p,verse:row,s:s,colours:colours,distance:max(-2,min(2,i-current)),end:end,plain:plain,effects:effects) {
                     endBrowsing()
                     if preview {
                       if owner !== p { p.time=row.line.time }

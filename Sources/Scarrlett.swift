@@ -284,20 +284,12 @@ struct Deck: View {
         Button("Appearance and lyrics", systemImage: "slider.horizontal.3") { closeSearch(); options.toggle() }
           .popover(isPresented:$options) { Options(editLyrics:editLyrics,p:p) }.help("Appearance and lyrics")
           .buttonStyle(.glass).labelStyle(.iconOnly).controlSize(.large)
-        if accounts != nil && w>=910 {
-          Button {
-            closeSearch()
-            accounts?.selectSettings(.profile)
-          } label:{
-            ProfileAvatar(data:profileData,size:28).overlay(Circle().stroke(Color(rgb:p.accent),lineWidth:1.5))
-          }.buttonStyle(.plain).help("Profile").accessibilityLabel("Profile")
-        }
         Menu {
-          Button {
-            closeSearch()
-            accounts?.selectSettings(.profile)
-          } label: {
-            Label {Text("Profile & Settings…")} icon: {ProfileAvatar(data:profileData,size:18)}
+          if let accounts {
+            Button("Profile & Settings…",systemImage:"person.crop.circle") {
+              closeSearch()
+              accounts.selectSettings(.profile)
+            }
           }
           Button("Playlists",systemImage:"music.note.list") {
             closeSearch()
@@ -305,21 +297,38 @@ struct Deck: View {
           }
           Button(updates.newer==nil ? "Updates…":"Update Available…",systemImage:"arrow.down.circle"){updates.panel=true}
           if let data=p.library.defaults.data(forKey:"lastQueue.120"),let point=try? JSONDecoder().decode(ResumePoint.self,from:data) {
-            Button("Restore Last Queue"){p.restorePosition(point)}
+            Button("Restore Last Queue",systemImage:"arrow.counterclockwise"){p.restorePosition(point)}
           }
           Divider()
           Button("Mini player",systemImage:"pip") { openWindow(id:"mini") }.keyboardShortcut("m",modifiers:[.command,.shift])
           Button("Open audio or playlist…",systemImage:"folder",action:openFiles).keyboardShortcut("o")
-          if !p.tracks.isEmpty { Button("Export playlist…",action:p.save) }
+          if !p.tracks.isEmpty { Button("Export playlist…",systemImage:"square.and.arrow.up",action:p.save) }
           Divider()
-          Button("Local files") { if p.tracks.isEmpty { openFiles() } else { select("Local") } }
-          Button("Preview") { select("Preview") }
-        } label:{ Image(systemName:"ellipsis") }
-          .menuIndicator(.hidden).fixedSize().help(updates.newer==nil ? "More":"Scarrlett update available").buttonStyle(.glass).controlSize(.large)
-          .accessibilityLabel(updates.newer==nil ? "More":"Scarrlett update available")
+          Button("Local files",systemImage:"folder") { if p.tracks.isEmpty { openFiles() } else { select("Local") } }
+          Button("Preview",systemImage:"play.circle") { select("Preview") }
+        } label:{
+          ProfileAvatar(data:profileData,size:32)
+            .overlay(Circle().strokeBorder(Color(rgb:p.accent),lineWidth:1.5))
+            .frame(width:40,height:40).contentShape(Rectangle())
+        }
+          .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+          .help("Profile, settings and more")
+          .accessibilityLabel("Profile menu")
+          .accessibilityValue(updates.newer == nil ? "" : "Scarrlett update available")
           .overlay(alignment:.topTrailing){if updates.newer != nil {Circle().fill(Color(rgb:p.accent)).frame(width:7,height:7).allowsHitTesting(false)}}
       }.frame(width:w,height:44)
     }.frame(height:44).zIndex(3)
+  }
+
+  private enum Mood:Hashable { case artwork, split, cinematic }
+  private var mood:Binding<Mood> {
+    Binding(get:{ !lyrics ? .artwork : (cinematic ? .cinematic : .split) },set:{ choice in
+      withAnimation(motion) {
+        // Keep the preferred lyric layout when hiding lyrics from the player.
+        if choice != .artwork { cinematic = choice == .cinematic }
+        lyrics = choice != .artwork
+      }
+    })
   }
 
   var player:some View {
@@ -331,7 +340,7 @@ struct Deck: View {
         if immersive {
           let thumb = min(112, max(44,h * 0.17))
           VStack(alignment:.leading,spacing:6) {
-            Karaoke(p:p,look:look,cinematic:true)
+            Karaoke(p:p,look:look)
               .frame(maxWidth:1040).frame(maxWidth:.infinity).clipped()
             if let song=p.info {
               HStack(alignment:.bottom,spacing:14) {
@@ -354,16 +363,19 @@ struct Deck: View {
         Button("Return to browsing",systemImage:"chevron.down") {
           withAnimation(motion) { focus = false; d.back() }
         }.buttonStyle(.glass).labelStyle(.iconOnly).help("Return to browsing (Esc)")
-        LyricsStyleButton(open:editLyrics)
-        if lyrics {
-          Button(cinematic ? "Split View" : "Cinematic",systemImage:cinematic ? "rectangle.split.2x1":"rectangle.inset.filled") {
-            withAnimation(motion) { cinematic.toggle() }
-          }.buttonStyle(.glass).help("Switch between split and cinematic lyrics")
-        }
         Spacer()
-        Button(lyrics ? "Artwork" : "Lyrics",systemImage:lyrics ? "photo" : "quote.bubble") {
-          withAnimation(motion) { lyrics.toggle() }
-        }.buttonStyle(.glass).help(lyrics ? "Show album artwork" : "Show synced lyrics")
+        Menu {
+          Picker("View",selection:mood) {
+            Label("Artwork",systemImage:"photo").tag(Mood.artwork)
+            Label("Split View",systemImage:"rectangle.split.2x1").tag(Mood.split)
+            Label("Cinematic",systemImage:"rectangle.inset.filled").tag(Mood.cinematic)
+          }.pickerStyle(.inline)
+          Divider()
+          Button("Lyrics Style…",systemImage:"textformat",action:editLyrics)
+        } label:{
+          Label("Mood",systemImage:"swatchpalette").fontWeight(.semibold)
+        }.buttonStyle(.glass).controlSize(.large).fixedSize()
+          .help("Choose a view or customise lyrics")
       }.padding(3)
     }
   }
@@ -452,10 +464,7 @@ struct Deck: View {
     .frame(minWidth:750,minHeight:520)
     .background {
       if immersive {
-        GeometryReader { g in
-          Sleeve(p:p).frame(width:g.size.width,height:g.size.height).clipped()
-            .overlay(Color.black.opacity(0.64))
-        }.ignoresSafeArea()
+        CinematicBackdrop(p:p,look:look).ignoresSafeArea()
       } else { Aura(p:p,look:look,nowPlaying:d.now,miniature:covered,browsing:true) }
     }
     .foregroundStyle(.white).environment(\.colorScheme,.dark).preferredColorScheme(.dark)

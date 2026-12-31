@@ -12,6 +12,7 @@ struct LyricsStyleButton:View {
 // receives a different sheet, but the palette and style still belong to p.
 struct VersePreview:View {
   let p:Player
+  @AppStorage("cinematicLyrics") private var cinematic=false
   let demo:Bool
   var height:CGFloat=156
   @AppStorage("look") private var look=Look.original
@@ -34,8 +35,12 @@ struct VersePreview:View {
     ZStack {
       // scaledToFill artwork is much taller than this short strip. Clipping
       // only changes drawing. Never let that image intercept neighbouring rows.
-      Aura(p:p,look:look,nowPlaying:true,miniature:true)
-        .allowsHitTesting(false).accessibilityHidden(true)
+      if cinematic {
+        CinematicBackdrop(p:p,look:look)
+      } else {
+        Aura(p:p,look:look,nowPlaying:true,miniature:true)
+          .allowsHitTesting(false).accessibilityHidden(true)
+      }
       if demo {
         if let clock { Karaoke(p:clock,look:look,preview:true,owner:p) }
       } else { Karaoke(p:p,look:look,preview:true,owner:p) }
