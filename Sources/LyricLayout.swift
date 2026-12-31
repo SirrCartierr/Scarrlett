@@ -126,7 +126,8 @@ struct LyricShape: @unchecked Sendable {
     // Leave room for the sweep even if Active and Sung have the same RGB.
     let base=quiet.ink.copy(alpha:litOnly ? 0:quiet.opacity*0.66)!
     let lit=bright.ink.copy(alpha:bright.opacity)!
-    let onset=bright.ink.copy(alpha:bright.opacity*0.84)!
+    let baseline = litOnly ? 0 : quiet.opacity*0.66
+    let onset=bright.ink.copy(alpha:baseline + (bright.opacity-baseline)*0.05)!
     let bounds=CGRect(x:-16,y:-16,width:width+32,height:height+32)
     let current=cues.firstIndex { $0.start<t && ($0.stop ?? $0.start)>t }
     let rise:CGFloat=current.map{ CGFloat(sin(Double.pi*cues[$0].fraction(t)))*lift } ?? 0
@@ -141,7 +142,7 @@ struct LyricShape: @unchecked Sendable {
       cg.setFillColor(base);cg.fill(bounds)
       for f in fragments {
         let cue=cues[f.cue],fraction=cue.fraction(t)
-        // Tint the whole cue on its first frame. The sweep itself follows
+        // Keep the unsung portion close to idle brightness. The sweep follows
         // media time linearly, including pauses, slow syllables and seeks.
         let singing=t>=cue.start && fraction<1
         let remainder=singing ? onset:base

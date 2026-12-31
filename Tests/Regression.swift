@@ -43,6 +43,7 @@ actor Attempts {
     let levels=[0.999,1,1.25,1.75,2].map(renderedAlpha)
     precondition(zip(levels,levels.dropFirst()).allSatisfy{$0<$1})
     precondition(renderedAlpha(0.999)==levels[0])
+    precondition((levels[1]-levels[0])*10 < levels[4]-levels[0])
     print("PASS rendered cue onset, progression and backward seek",levels)
     let scripts=["日本語の長い行を折り返して表示するテストです","مرحبا Hello 123 بالعالم","สวัสดีตอนเช้า","사랑하는 사람","清晨的太阳","Selamat pagi","Pagi yang indah","Canción café e\u{301}"]
     let rows=LyricLanguage.prepare(scripts.map{Line(time:0,words:$0)})
@@ -182,7 +183,8 @@ actor Attempts {
       try await Task.sleep(for:.milliseconds(15))
     }
     try await Task.sleep(for:.milliseconds(600))
-    precondition(p.uri==track(0).uri && p.sheet.lines.first?.words==track(0).uri && p.accent==0xffaaaa && !p.playing)
+    // CheckTake00 adds 28 to each artwork channel with saturation.
+    precondition(p.uri==track(0).uri && p.sheet.lines.first?.words==track(0).uri && p.accent==0xffc6c6 && !p.playing)
     let id=p.sheetID
     p.adjust(0.5);p.seekLyric(p.sheet.lines[1])
     precondition(p.time==9.5 && p.active==1)

@@ -213,6 +213,8 @@ private struct VerseButton:View {
             Button("Sync this line to now") {
               p.adjust(p.offset + verse.line.time - p.displayTime)
             }
+            Button("Show lyrics 0.1 s later") { p.adjust(p.offset-0.1) }
+            Button("Show lyrics 0.1 s earlier") { p.adjust(p.offset+0.1) }
             Button("Reset song timing") { p.adjust(0) }
           }
           .accessibilityHint("Jump to this lyric").onHover { over=$0 }.brightness(over ? 0.07:0)
