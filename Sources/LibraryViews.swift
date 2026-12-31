@@ -14,7 +14,7 @@ struct CoverThumb:View {
       .clipShape(.rect(cornerRadius:round ? size/2 : min(13,size*0.15)))
       .task(id:path) {
         image = nil
-        let result = await CoverStore.shared.load(path,pixels:size <= 54 ? 104 : size <= 110 ? 208 : size <= 165 ? 320:512)
+        let result = await CoverStore.shared.load(path,pixels:size <= 54 ? 104 : size <= 110 ? 208 : size <= 165 ? 256:512)
         if !Task.isCancelled { image = result }
       }.onDisappear {image=nil}
   }
@@ -127,6 +127,137 @@ struct CoverCard:View {
   }
 }
 
+// Taper the far edge while keeping cover art and hit targets in the same plane.
+private struct SleeveOutline: Shape {
+  var tilt:CGFloat
+  var animatableData:CGFloat {
+    get { tilt }
+    set { tilt=newValue }
+  }
+  func path(in r:CGRect)->Path {
+    let left=max(0,tilt)*r.height*0.105
+    let right=max(0,-tilt)*r.height*0.105
+    var result=Path()
+    result.move(to:CGPoint(x:r.minX,y:r.minY+left))
+    result.addLine(to:CGPoint(x:r.maxX,y:r.minY+right))
+    result.addLine(to:CGPoint(x:r.maxX,y:r.maxY-right))
+    result.addLine(to:CGPoint(x:r.minX,y:r.maxY-left))
+    result.closeSubpath()
+    return result
+  }
+}
+
+// The selection belongs to the Home session. Moving between covers never starts audio.
+struct AlbumFlow:View {
+  let p:Player
+  let cards:[MusicCard]
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @AppStorage("motion") private var motion=true
+  @FocusState private var focused:Bool
+  private var flat:Bool { reduced || !motion || ProcessInfo.processInfo.economise }
+  private var center:Int {cards.firstIndex{$0.id==p.browser.homeAlbumID} ?? 0}
+
+  static func slots(count:Int,center:Int)->[Int] {
+    guard count>0 else{return []}
+    let left=min(4,(count-1)/2)
+    let right=min(4,count-1-left)
+    return (-left...right).map{(center+$0+count)%count}
+  }
+
+  private func advance(_ delta:Int) {
+    guard cards.count>1 else{return}
+    let next=(center+delta%cards.count+cards.count)%cards.count
+    withAnimation(flat ? nil:.spring(duration:0.36,bounce:0.08)) {
+      p.browser.homeAlbumID=cards[next].id
+    }
+  }
+
+  private func sleeve(_ album:MusicCard,_ offset:Int,_ span:CGFloat)->some View {
+    let depth=abs(offset)
+    let sign:CGFloat=offset<0 ? -1:1
+    let spacing=max(47,min(78,(span-337)/6))
+    let x:CGFloat=depth==0 ? 0:sign*(145+CGFloat(depth-1)*spacing)
+    let outline=SleeveOutline(tilt:flat || depth==0 ? 0:sign)
+    return Button {
+      if offset==0 {p.browser.open(album,player:p)}
+      else {focused=true;advance(offset)}
+    } label:{
+      CoverThumb(path:album.image,size:154)
+        .overlay {RoundedRectangle(cornerRadius:13).fill(.black.opacity(0.12*Double(depth))).allowsHitTesting(false)}
+        .overlay {
+          RoundedRectangle(cornerRadius:13).strokeBorder(.white.opacity(depth==0 ? 0.32:0.16))
+        }
+        .clipShape(outline)
+        .background(alignment:.top) {
+          if !solid && !flat && depth==0 {
+            CoverThumb(path:album.image,size:154)
+              .scaleEffect(x:1,y:-1)
+              .mask(LinearGradient(stops:[.init(color:.white.opacity(0.23),location:0),
+                                         .init(color:.clear,location:0.23)],startPoint:.top,endPoint:.bottom))
+              .offset(y:157).allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
+        .overlay {
+          if depth>0 && !flat {outline.stroke(.white.opacity(0.26),lineWidth:1)}
+        }
+    }.buttonStyle(.plain)
+      .accessibilityLabel(album.title+", "+album.subtitle)
+      .accessibilityHint(depth==0 ? "Open album":"Centre album")
+      .accessibilityAddTraits(depth==0 ? .isSelected:[])
+      .contextMenu {
+        Button("Play",systemImage:"play.fill"){p.browser.playCard(album,player:p)}
+        PinAction(player:p,card:album)
+      }
+      .scaleEffect(x:depth==0 ? 1:flat ? 0.76:0.62,y:depth==0 ? 1:flat ? 0.76:0.91)
+      .offset(x:flat ? CGFloat(offset)*130:x)
+      .zIndex(Double(5-depth))
+      .transition(.opacity)
+  }
+  var body:some View {
+    if !cards.isEmpty {
+      let selected=cards[center]
+      let visible=Self.slots(count:cards.count,center:center)
+      let middle=min(4,(cards.count-1)/2)
+      VStack(spacing:0) {
+        GeometryReader { proxy in
+          ZStack {
+            ForEach(visible,id:\.self) { i in
+              sleeve(cards[i],(visible.firstIndex(of:i) ?? middle)-middle,proxy.size.width)
+                .id(cards[i].id)
+            }
+          }.frame(width:proxy.size.width,height:160)
+            .frame(height:192,alignment:.top).clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance:16).onEnded { value in
+              let dx=value.translation.width
+              guard abs(dx)>abs(value.translation.height),abs(dx)>24 else{return}
+              focused=true
+              let steps=min(4,max(1,Int((abs(dx)/95).rounded())))
+              advance(dx<0 ? steps:-steps)
+            })
+            .background(CoverWheel {advance($0)})
+        }.frame(height:192)
+        HStack(spacing:14) {
+          Button("Previous album",systemImage:"chevron.left"){focused=true;advance(-1)}.disabled(cards.count==1)
+          Button {p.browser.open(selected,player:p)} label:{
+            VStack(spacing:2) {
+              Text(selected.title).font(.headline)
+              Text(selected.subtitle).font(.subheadline).foregroundStyle(.secondary)
+            }.lineLimit(1).frame(maxWidth:320)
+          }.buttonStyle(.plain).help("Open "+selected.title)
+          Button("Play album",systemImage:"play.fill"){p.browser.playCard(selected,player:p)}
+            .help("Play "+selected.title)
+          Button("Next album",systemImage:"chevron.right"){focused=true;advance(1)}.disabled(cards.count==1)
+        }.buttonStyle(.glass).labelStyle(.iconOnly).padding(.horizontal,12)
+      }.focusable().focused($focused).onKeyPress(.rightArrow){advance(1);return .handled}
+        .onKeyPress(.leftArrow){advance(-1);return .handled}
+        .onKeyPress(.return){p.browser.open(selected,player:p);return .handled}
+        .accessibilityAdjustableAction{advance($0 == .increment ? 1:-1)}
+    }
+  }
+}
+
 struct Rail:View {
   let p:Player
   let shelf:Shelf
@@ -149,19 +280,23 @@ struct Rail:View {
           }.buttonStyle(.plain)
         }
       }
-      ScrollView(.horizontal) {
-        if rows {
-          LazyHGrid(rows:Array(repeating:GridItem(.fixed(58)),count:min(3,shelf.cards.count)),spacing:16) {
-            ForEach(shelf.cards) { card in
-              SongCell(p:p,card:card,condensed:true).frame(width:302)
-            }
-          }.padding(.vertical,2).scrollTargetLayout()
-        } else {
-          LazyHStack(alignment:.top,spacing:19) {
-            ForEach(shelf.cards) { card in CoverCard(p:p,card:card) }
-          }.padding(.vertical,5).scrollTargetLayout()
-        }
-      }.scrollIndicators(.never).scrollTargetBehavior(.viewAligned)
+      if canHide && shelf.title=="Recommended Albums" {
+        AlbumFlow(p:p,cards:shelf.cards)
+      } else {
+        ScrollView(.horizontal) {
+          if rows {
+            LazyHGrid(rows:Array(repeating:GridItem(.fixed(58)),count:min(3,shelf.cards.count)),spacing:16) {
+              ForEach(shelf.cards) { card in
+                SongCell(p:p,card:card,condensed:true).frame(width:302)
+              }
+            }.padding(.vertical,2).scrollTargetLayout()
+          } else {
+            LazyHStack(alignment:.top,spacing:19) {
+              ForEach(shelf.cards) { card in CoverCard(p:p,card:card) }
+            }.padding(.vertical,5).scrollTargetLayout()
+          }
+        }.scrollIndicators(.never).scrollTargetBehavior(.viewAligned)
+      }
     }.padding(.horizontal,4)
   }
 }

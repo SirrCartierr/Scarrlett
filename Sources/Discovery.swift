@@ -165,6 +165,7 @@ enum Detail {
 }
 
 @MainActor @Observable final class Discovery {
+  var homeAlbumID:String?
   var homeScroll=ScrollPosition(edge:.top)
   var exploreScroll=ScrollPosition(edge:.top)
   var tab = Destination.home

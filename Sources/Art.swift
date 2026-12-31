@@ -236,7 +236,11 @@ struct Aura: View {
                 .drawingGroup(opaque:true).scaleEffect(5.8)
                 .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
               if !miniature {
-                CrimsonSilk(moving:animate,interval:p.lyricInterval).saturation(0)
+                // The ambient mesh contains only broad waves. Keep its animated
+                // render target small even on Retina and full-screen displays.
+                CrimsonSilk(moving:animate,interval:max(1.0/30,p.lyricInterval ?? 0))
+                  .frame(width:w/4,height:h/4).saturation(0)
+                  .drawingGroup(opaque:true).scaleEffect(4).frame(width:w,height:h)
                   .blendMode(.screen).opacity(0.24).allowsHitTesting(false)
               }
             }

@@ -287,7 +287,7 @@ struct DecodedArt:Sendable {
   private var requests=[String:Flight]()
   private let pressure = DispatchSource.makeMemoryPressureSource(eventMask:[.warning,.critical],queue:.main)
   init() {
-    images.totalCostLimit=12*1024*1024
+    images.totalCostLimit=8*1024*1024
     images.countLimit=96
     pressure.setEventHandler { [weak self] in
       Task { @MainActor in self?.images.removeAllObjects() }
@@ -298,7 +298,7 @@ struct DecodedArt:Sendable {
     requests[key]?.readers.remove(id)
     if requests[key]?.readers.isEmpty == true { requests.removeValue(forKey:key)?.task.cancel() }
   }
-  func fetch(_ input:String?,pixels:Int=960) async -> DecodedArt? {
+  func fetch(_ input:String?,pixels:Int=768) async -> DecodedArt? {
     guard var path=input,!Task.isCancelled else { return nil }
     if pixels <= 320 { path=path.replacingOccurrences(of:"=w800-h800",with:"=w\(pixels)-h\(pixels)") }
     guard let url=URL(string:path),url.scheme=="https" else { return nil }
@@ -324,7 +324,7 @@ struct DecodedArt:Sendable {
     }
     return Task.isCancelled ? nil:art
   }
-  func load(_ path:String?,pixels:Int=960) async -> NSImage? {
+  func load(_ path:String?,pixels:Int=768) async -> NSImage? {
     guard let art=await fetch(path,pixels:pixels) else { return nil }
     return NSImage(cgImage:art.image,size:.zero)
   }
