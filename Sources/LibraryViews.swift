@@ -158,10 +158,10 @@ struct AlbumFlow:View {
   private var flat:Bool { reduced || !motion || ProcessInfo.processInfo.economise }
   private var center:Int {cards.firstIndex{$0.id==p.browser.homeAlbumID} ?? 0}
 
-  static func slots(count:Int,center:Int)->[Int] {
+  static func slots(count:Int,center:Int,radius:Int=4)->[Int] {
     guard count>0 else{return []}
-    let left=min(4,(count-1)/2)
-    let right=min(4,count-1-left)
+    let left=min(radius,(count-1)/2)
+    let right=min(radius,count-1-left)
     return (-left...right).map{(center+$0+count)%count}
   }
 
@@ -173,10 +173,15 @@ struct AlbumFlow:View {
     }
   }
 
+  static func radius(_ span:CGFloat)->Int {
+    min(9,max(4,1+Int(ceil((span/2-193)/96))))
+  }
+
   private func sleeve(_ album:MusicCard,_ offset:Int,_ span:CGFloat)->some View {
     let depth=abs(offset)
     let sign:CGFloat=offset<0 ? -1:1
-    let spacing=max(47,min(78,(span-337)/6))
+    let pairs=max(2,min(Self.radius(span),(cards.count-1)/2))
+    let spacing=max(45,min(115,(span/2-193)/CGFloat(pairs-1)))
     let x:CGFloat=depth==0 ? 0:sign*(145+CGFloat(depth-1)*spacing)
     let outline=SleeveOutline(tilt:flat || depth==0 ? 0:sign)
     return Button {
@@ -210,17 +215,18 @@ struct AlbumFlow:View {
         PinAction(player:p,card:album)
       }
       .scaleEffect(x:depth==0 ? 1:flat ? 0.76:0.62,y:depth==0 ? 1:flat ? 0.76:0.91)
-      .offset(x:flat ? CGFloat(offset)*130:x)
-      .zIndex(Double(5-depth))
+      .offset(x:flat ? CGFloat(offset)*min(136,max(104,(span-120)/CGFloat(2*pairs))):x)
+      .zIndex(-Double(depth))
       .transition(.opacity)
   }
   var body:some View {
     if !cards.isEmpty {
       let selected=cards[center]
-      let visible=Self.slots(count:cards.count,center:center)
-      let middle=min(4,(cards.count-1)/2)
       VStack(spacing:0) {
         GeometryReader { proxy in
+          let radius=Self.radius(proxy.size.width)
+          let visible=Self.slots(count:cards.count,center:center,radius:radius)
+          let middle=min(radius,(cards.count-1)/2)
           ZStack {
             ForEach(visible,id:\.self) { i in
               sleeve(cards[i],(visible.firstIndex(of:i) ?? middle)-middle,proxy.size.width)
@@ -660,8 +666,9 @@ private struct CoverWheel:NSViewRepresentable {
           guard abs(dx)>abs(dy) else{return event}
           self.travel+=dx
           if abs(self.travel)>=54 {
-            self.action?(self.travel<0 ? 1:-1)
-            self.travel=0
+            let steps=Int(self.travel/54)
+            self.travel-=CGFloat(steps)*54
+            self.action?(-max(-4,min(4,steps)))
           }
         } else {
           let delta=abs(dx)>abs(dy) ? dx:dy
@@ -689,8 +696,10 @@ struct SleeveBrowser:View {
   var index:Int {selection.flatMap {id in cards.firstIndex{$0.id==id}} ?? 0}
   func move(_ by:Int) {
     guard !cards.isEmpty else{return}
-    let next=min(cards.count-1,max(0,index+by))
-    withAnimation(reduced ? nil:.smooth(duration:0.22)){selection=cards[next].id}
+    let current=index
+    let next=min(cards.count-1,max(0,current+by))
+    guard selection != cards[next].id else{return}
+    selection=cards[next].id
   }
   private func tile(_ position:Int,_ i:Int,_ step:CGFloat)->some View {
     let distance=position-i
@@ -726,10 +735,12 @@ struct SleeveBrowser:View {
           GeometryReader { proxy in
             let step:CGFloat = min(118,max(82,proxy.size.width/5))
             ZStack {
-              ForEach(max(0,i-5)..<min(cards.count,i+6),id:\.self) { position in
+              let radius=min(8,Int(ceil(proxy.size.width/(2*step)))+1)
+              ForEach(max(0,i-radius)..<min(cards.count,i+radius+1),id:\.self) { position in
                 tile(position,i,step)
               }
             }.frame(width:proxy.size.width,height:112).clipped()
+              .animation(reduced ? nil:.interactiveSpring(response:0.17,dampingFraction:0.95),value:i)
               .background(CoverWheel { delta in move(delta) })
           }.frame(height:112)
           Button("Next cover",systemImage:"chevron.right"){move(1)}.disabled(i==cards.count-1)
@@ -831,10 +842,15 @@ private struct SongResults:View {
       .onAppear {
         if let i=cards.firstIndex(where:{$0.id==page.topSong}) {limit=max(limit,i+60)}
       }
-      .onChange(of:page.selectedSong){_,value in
-        guard covers,let value,let i=cards.firstIndex(where:{$0.id==value}) else{return}
-        limit=max(limit,i+60)
-        reader.scrollTo(value,anchor:.top)
+      .task(id:covers ? page.selectedSong:nil) {
+        // Superseded selections must never start a second scrolling animation.
+        guard covers,let value=page.selectedSong else{return}
+        do {try await Task.sleep(for:.milliseconds(130))} catch {return}
+        guard !Task.isCancelled,let i=cards.firstIndex(where:{$0.id==value}) else{return}
+        if i>=limit {limit=min(cards.count,(i/60+1)*60)}
+        var transaction=Transaction()
+        transaction.disablesAnimations=true
+        withTransaction(transaction){reader.scrollTo(value,anchor:.top)}
       }
     }
   }

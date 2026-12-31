@@ -254,8 +254,8 @@ struct Deck: View {
     GeometryReader { geo in
       let w = geo.size.width
       HStack(spacing:10) {
-        Image(systemName:"waveform").font(.system(size:21,weight:.bold))
-        Text("Scarrlett").font(.system(size:21,weight:.semibold,design:.rounded)).tracking(-0.7).fixedSize()
+        Text("Scarrlett").font(.custom("SnellRoundhand-Bold",fixedSize:33))
+          .fixedSize().rotationEffect(.degrees(-4)).padding(.horizontal,4)
         search.frame(minWidth:142,idealWidth:w * 0.24,maxWidth:310).padding(.leading,6).zIndex(2)
         Spacer(minLength:0)
         if !focus { navigation(compact:w < 910) }

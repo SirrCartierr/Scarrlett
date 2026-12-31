@@ -40,6 +40,11 @@ import SwiftUI
         precondition(slots[min(4,(count-1)/2)]==index)
       }
     }
+    for span in [750,1060,1334,1920,2560] {
+      let radius=AlbumFlow.radius(CGFloat(span))
+      let slots=AlbumFlow.slots(count:40,center:39,radius:radius)
+      precondition(slots.count<=19 && slots[radius]==39 && Set(slots).count==slots.count)
+    }
     var cards=(0..<20).map{MusicCard(id:String($0),kind:.album,title:"Album "+String($0),subtitle:"Test Artist",image:nil)}
     if CommandLine.arguments.contains("--live"),let hits=try? await MusicAPI.shared.get(.search("Coldplay",.album)),hits.count>8 {cards=hits}
     for w in [750,1060,1334] {
