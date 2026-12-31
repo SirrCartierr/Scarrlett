@@ -151,6 +151,8 @@ struct Deck: View {
   @State private var focus = false
   @FocusState private var typing:Bool
   @AppStorage("profile.photo") private var profileData=Data()
+  @AppStorage("cinematicLyrics") private var cinematic = false
+  private var immersive:Bool { cinematic && lyrics && d.now && !covered && p.info != nil }
   @AppStorage("lyricsVisible") private var lyrics = true
   @AppStorage("look") private var look = Look.original
   @Environment(\.openWindow) private var openWindow
@@ -318,16 +320,38 @@ struct Deck: View {
         let w = geo.size.width
         let h = geo.size.height - (focus ? 0 : 32)
         let side = max(100,min(w * (lyrics ? 0.36 : 0.55),h - 116))
+        if immersive {
+          let thumb = min(112, max(44,h * 0.17))
+          VStack(alignment:.leading,spacing:6) {
+            Karaoke(p:p,look:look,cinematic:true)
+              .frame(maxWidth:1040).frame(maxWidth:.infinity).clipped()
+            if let song=p.info {
+              HStack(alignment:.bottom,spacing:14) {
+                Sleeve(p:p).frame(width:thumb,height:thumb).clipShape(.rect(cornerRadius:12))
+                VStack(alignment:.leading,spacing:4) {
+                  Text(song.title).font(.title2.bold())
+                  Text(song.artist).font(.body)
+                }.lineLimit(1)
+              }
+            }
+          }.padding(.top,42)
+        } else {
         HStack(spacing:w * 0.072) {
           if w > 570 || !lyrics { Album(p:p,side:side,look:look,art:art) }
           if lyrics && !covered { Karaoke(p:p,look:look).frame(width:w > 570 ? w * 0.475:w-12).transition(.opacity) }
         }.frame(width:w,height:h).padding(.top,focus ? 0 : 32)
+        }
       }
       HStack(spacing:8) {
         Button("Return to browsing",systemImage:"chevron.down") {
           withAnimation(motion) { focus = false; d.back() }
         }.buttonStyle(.glass).labelStyle(.iconOnly).help("Return to browsing (Esc)")
         LyricsStyleButton(open:editLyrics)
+        if lyrics {
+          Button(cinematic ? "Split View" : "Cinematic",systemImage:cinematic ? "rectangle.split.2x1":"rectangle.inset.filled") {
+            withAnimation(motion) { cinematic.toggle() }
+          }.buttonStyle(.glass).help("Switch between split and cinematic lyrics")
+        }
         Spacer()
         Button(lyrics ? "Artwork" : "Lyrics",systemImage:lyrics ? "photo" : "quote.bubble") {
           withAnimation(motion) { lyrics.toggle() }
@@ -365,7 +389,7 @@ struct Deck: View {
   private var playerSurface: some View {
     VStack(spacing:14) {
       VStack(spacing:14) {
-      header
+      if !immersive { header }
       HStack(spacing:18) {
         pages.frame(maxWidth:.infinity,maxHeight:.infinity)
         if queue && !narrowQueue && p.info != nil {
@@ -417,7 +441,14 @@ struct Deck: View {
     }
     .padding(.horizontal,32).padding(.top,14).padding(.bottom,28)
     .frame(minWidth:750,minHeight:520)
-    .background(Aura(p:p,look:look,nowPlaying:d.now,miniature:covered,browsing:true))
+    .background {
+      if immersive {
+        GeometryReader { g in
+          Sleeve(p:p).frame(width:g.size.width,height:g.size.height).clipped()
+            .overlay(Color.black.opacity(0.64))
+        }.ignoresSafeArea()
+      } else { Aura(p:p,look:look,nowPlaying:d.now,miniature:covered,browsing:true) }
+    }
     .foregroundStyle(.white).environment(\.colorScheme,.dark).preferredColorScheme(.dark)
     .onAppear { if p.info == nil && p.source == "Preview" { p.select("YouTube Music") } }
     .task(id:p.connecting ? p.selectionID:nil) {

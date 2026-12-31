@@ -16,6 +16,20 @@ import SwiftUI
       "videoId": "ABCDEFGHIJK", "title": ["runs": [["text": "Twin Stars"]]],
       "subtitle": ["runs": [credit("UC1", "North"), ["text": " & "], credit("UC2", "South")]],
     ]
+    let sample = (1...10).map { i -> Line in
+      let t=Double(i*8)
+      return Line(time:t,words:"Test row \(i)",syllables:[.init(time:t,text:"Test"),.init(time:t+1,text:"row",end:t+2)])
+    }
+    let rich = LyricSheet(lines:sample,credit:"Fixture")
+    for rate in [0.98,1.0,1.02] {
+      var exact=LyricSheet(lines:sample,credit:"YouTube Music")
+      for i in sample.indices { exact.lines[i].time=sample[i].time*rate-1 }
+      let fixed=rich.aligned(to:exact)
+      precondition(abs(fixed.lines[8].syllables[1].time-(73*rate-1))<0.001)
+      for i in stride(from:0,to:10,by:2) { exact.lines[i].time+=3 }
+      precondition(rich.aligned(to:exact).lines == sample)
+    }
+    print("PASS offset, drift and conflicting timestamps")
     let duet = MusicRows.row(row, parent: nil)!
     precondition(duet.credits.map(\.id) == ["UC1", "UC2"])
     let misleading = MusicCard(
@@ -107,6 +121,15 @@ import SwiftUI
       }
     }
     storage.set(false, forKey: "browseCovers143")
+    let artistPage = Page(.collection(MusicCard(id:"UC1", kind:.artist, title:"North", subtitle:"", image:"")))
+    artistPage.sections = [Shelf("Songs", songs)]
+    artistPage.loaded = true
+    artistPage.fetching = false
+    d.path = [artistPage]
+    for width in [750, 820, 930, 1060, 1096, 1300] {
+      try await shot(Deck(p: p), "artist-\(width)", width, width == 1060 ? 686 : 520)
+    }
+    d.path = [page]
     page.artist = nil
     page.sections = []
     page.problem = true
@@ -129,6 +152,12 @@ import SwiftUI
     for w in [750, 820, 930, 1096, 1300, 1060] {
       try await shot(Deck(p: p), "player-\(w)", w, w == 1060 ? 686 : 520)
     }
+    p.sheet = .init(lines: VersePreview.example, credit: "Timed example")
+    storage.set(true, forKey:"cinematicLyrics")
+    for width in [750,1060] {
+      try await shot(Deck(p:p), "cinematic-\(width)",width,width == 750 ? 520 : 686)
+    }
+    storage.removeObject(forKey:"cinematicLyrics")
     try await shot(Mini(p: p), "mini", 490, 98)
     print("PASS rendered search, covers, player and mini without starting playback")
   }

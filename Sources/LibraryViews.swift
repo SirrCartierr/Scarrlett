@@ -406,9 +406,9 @@ struct DetailView:View {
       HStack(spacing:13) {
         Button("Back",systemImage:"chevron.left") { p.browser.back() }.labelStyle(.iconOnly).buttonStyle(.glass)
         if case .collection(let card) = page.detail, card.image != nil {
-          CoverThumb(path:card.image,size:58,round:card.kind == .artist)
+          CoverThumb(path:card.image,size:82,round:card.kind == .artist)
         }
-        Text(page.detail.title).font(.title.bold()).lineLimit(1)
+        Text(page.detail.title).font(.system(size:32,weight:.bold)).lineLimit(2).minimumScaleFactor(0.75).help(page.detail.title)
         Spacer()
         if case .collection(let card)=page.detail {
           Menu {
@@ -416,7 +416,7 @@ struct DetailView:View {
             if let songs=page.sections.first?.cards.songs,!songs.isEmpty {
               Button("Save Songs to Playlist…"){p.addSelection=songs.compactMap(SavedRecording.init)}
             }
-          } label:{Image(systemName:"ellipsis")}.menuIndicator(.hidden).fixedSize().help("Collection options")
+          } label:{Image(systemName:"ellipsis").frame(minHeight:28)}.buttonStyle(.glass).menuIndicator(.hidden).fixedSize().help("Collection options")
         }
         if (selection ?? page.sections.first?.cards.first?.kind) == .song {
           if covers,let profile=page.artist {
@@ -431,7 +431,7 @@ struct DetailView:View {
           Button("Play",systemImage:"play.fill") { p.browser.play(songs,at:first,player:p) }.buttonStyle(.glassProminent)
           Button("Queue",systemImage:"text.append") { for t in songs { p.enqueue(t) } }.buttonStyle(.glass)
         }
-      }
+      }.font(.system(size:16,weight:.semibold)).controlSize(.large)
       if page.sections.count > 1 {
         ScrollView(.horizontal) {
           HStack {
@@ -787,10 +787,10 @@ private struct SearchLead:View {
     if let artist=page.artist {
       Button {p.browser.open(artist,player:p)} label:{
         HStack(spacing:12){
-          CoverThumb(path:artist.image,size:52,round:true)
+          CoverThumb(path:artist.image,size:68,round:true)
           VStack(alignment:.leading,spacing:4) {
-            Text(artist.title).font(.headline)
-            Label("View Artist",systemImage:"arrow.up.right").font(.caption).foregroundStyle(.secondary)
+            Text(artist.title).font(.title2.bold())
+            Label("View Artist",systemImage:"arrow.up.right").font(.body).foregroundStyle(.secondary)
           }.lineLimit(1)
           Spacer(minLength:0)
         }.contentShape(Rectangle())

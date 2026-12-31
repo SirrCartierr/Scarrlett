@@ -739,7 +739,7 @@ import UniformTypeIdentifiers
           lyricReports=result.reports
           alternatives=result.sheets.sorted{order.rank($0)>order.rank($1)}
           cacheHit=result.cached
-          let best=result.best
+          let best=result.best.aligned(to:result.sheets.first { $0.credit == "YouTube Music" && !$0.lines.isEmpty })
           // An explicit refresh can correct timings without changing the
           // provider or its score. Avoid bouncing between equal alternatives.
           let correction = !result.cached && best.credit==sheet.credit && best.priority==sheet.priority

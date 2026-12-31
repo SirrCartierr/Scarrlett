@@ -44,6 +44,50 @@ enum MusicLyrics {
 }
 
 extension LyricSheet {
+  // Only correct a catalog clock when the video supplies corroborating timed lines.
+  func aligned(to reference:LyricSheet?) -> LyricSheet {
+    guard quality == 3, let reference, reference.credit == "YouTube Music",
+          credit != reference.credit, reference.lines.count >= 6 else { return self }
+    let target = reference.lines
+    let groups = Dictionary(grouping:target, by:{ SongInfo.normalized($0.words) })
+    var anchors = [(Double, Double)]()
+    for line in lines {
+      let key = SongInfo.normalized(line.words)
+      guard key.count >= 5, let matches=groups[key], matches.count == 1,
+            let match=matches.first, abs(match.time-line.time)<12,
+            match.time > (anchors.last?.1 ?? -1), line.time > (anchors.last?.0 ?? -1) else {continue}
+      anchors.append((line.time,match.time))
+    }
+    guard anchors.count >= 6, let first=anchors.first, let last=anchors.last,
+          last.0-first.0 >= 30 else {return self}
+    let offsets=anchors.map{$0.1-$0.0}.sorted()
+    let shift=offsets[offsets.count/2]
+    let slopes=anchors.compactMap { point -> Double? in
+      guard point.0-first.0 > 20 else {return nil}
+      return (point.1-first.1)/(point.0-first.0)
+    }.sorted()
+    let rate=slopes[slopes.count/2]
+    let scale = abs(rate-1) <= 0.03 && abs(rate-1)*(last.0-first.0)>0.6 ? rate:1
+    let residuals=anchors.map{$0.1-scale*$0.0}.sorted()
+    let bias=scale == 1 ? shift:residuals[residuals.count/2]
+    guard (abs(bias)>0.35 || scale != 1),
+          residuals.filter({abs($0-bias)<0.32}).count*5 >= anchors.count*4 else {return self}
+    func mapTime(_ t:Double)->Double { t*scale+bias }
+    func adjust(_ word:Line.Word)->Line.Word {
+      .init(time:mapTime(word.time),text:word.text,end:word.end.map(mapTime))
+    }
+    var result=self
+    result.lines=lines.map { line in
+      var copy=line
+      copy.time=mapTime(line.time)
+      copy.finish=line.finish.map(mapTime)
+      copy.syllables=line.syllables.map(adjust)
+      copy.romanCues=line.romanCues?.map(adjust)
+      return copy
+    }
+    return result
+  }
+
   static let missing = "Lyrics unavailable for this track"
   static let temporary = "Lyrics temporarily unavailable"
   static let loading = "Looking for lyrics…"
