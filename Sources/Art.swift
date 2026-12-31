@@ -198,6 +198,7 @@ struct Aura: View {
   let look: Look
   var nowPlaying=false
   var miniature=false
+  var browsing=false
   @AppStorage("motion") var motion=true
   @AppStorage("brightness") var brightness=0.78
   @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -209,7 +210,13 @@ struct Aura: View {
   @State private var coverDim = 0.0
   @State private var drift=false
   private var animate:Bool { visible && motion && !reduceMotion && !economise && !miniature }
-  private var art:NSImage? { displayed ?? p.cover }
+  private var wash:LinearGradient {
+    let ink=Color(rgb:p.accent)
+    let edge=Color(rgb:p.secondaryTint ?? p.accent)
+    return LinearGradient(colors:[ink.opacity(0.59),ink.opacity(0.08),.black.opacity(0.14),edge.opacity(0.84)],
+      startPoint:.topLeading,endPoint:.bottomTrailing)
+  }
+  private var art:NSImage? { displayed }
   var body: some View {
     GeometryReader { geo in
       let w=geo.size.width, h=geo.size.height
@@ -220,7 +227,7 @@ struct Aura: View {
             .saturation(p.info == nil || p.accent==0xf07b70 ? 1:0.12)
             .colorMultiply(p.info == nil ? .white:Color(rgb:p.accent))
           if p.info != nil {
-            LinearGradient(colors:[Color(rgb:p.accent).opacity(0.10),.clear,Color(rgb:p.accent).opacity(0.055)],startPoint:.topTrailing,endPoint:.bottomLeading)
+            wash
           }
           Color.black.opacity(max(0,min(0.29,(0.78-brightness)*0.48)))
         }
@@ -228,13 +235,15 @@ struct Aura: View {
           ZStack {
             Color(rgb:0x050304)
             if solid || economise {
-              Color(rgb:p.accent).opacity(0.22)
+              wash
             } else {
               Image(nsImage:art).resizable().scaledToFill().overlay(Color(rgb:p.accent).opacity(0.09))
                 .frame(width:w/4,height:h/4).clipped()
-                .blur(radius:min(19.5,w*0.02),opaque:true).saturation(1.65)
-                .drawingGroup(opaque:true).scaleEffect(5.8)
-                .offset(x:w*(drift ? -0.17:0.17),y:h*(drift ? 0.18:-0.18))
+                .blur(radius:min(15,w*0.016),opaque:true).saturation(1.65)
+                .drawingGroup(opaque:true).scaleEffect(4.8)
+                .id(ObjectIdentifier(art)).transition(.opacity)
+                .offset(x:w*(drift ? -0.075:0.075),y:h*(drift ? 0.075:-0.075))
+              wash.opacity(0.92)
               if !miniature {
                 // The ambient mesh contains only broad waves. Keep its animated
                 // render target small even on Retina and full-screen displays.
@@ -252,8 +261,9 @@ struct Aura: View {
             LinearGradient(colors:[.black.opacity(0.18),.black.opacity(0.06),.black.opacity(0.48)],startPoint:.top,endPoint:.bottom)
             Color.black.opacity(max(contrast == .increased ? 0.64:0,1-brightness,coverDim))
           }.saturation(look == .spicy ? 0.1:1)
-            .id(ObjectIdentifier(art)).transition(.opacity)
+            .transition(.opacity)
         }
+        if browsing && !nowPlaying && art != nil {Color.black.opacity(0.31)}
         if nowPlaying {
           let s=p.styles.style
           Color.black.opacity(s.dim)
@@ -268,8 +278,8 @@ struct Aura: View {
         .onReceive(NotificationCenter.default.publisher(for:ProcessInfo.thermalStateDidChangeNotification)) { _ in economise=ProcessInfo.processInfo.economise }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in economise=ProcessInfo.processInfo.economise }
         .task(id:p.cover) {
-          if p.cover == nil && displayed != nil && p.streaming {
-            try? await Task.sleep(for:.milliseconds(550))
+          if p.cover == nil && displayed != nil && p.info != nil {
+            try? await Task.sleep(for:.milliseconds(1250))
           }
           if !Task.isCancelled {
             coverDim = CoverContrast.dim(p.cover)

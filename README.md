@@ -2,11 +2,15 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.4.5](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.4.5/Scarrlett-1.4.5.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.4.5.md)
+**[Download Scarrlett 1.4.6](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.4.6/Scarrlett-1.4.6.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.4.6.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
+
+## What’s new in 1.4.6 · build 49
+
+Album colours carry through the background, lyrics and controls. Made for You reuses recent recommendations at launch. Click the Scarrlett signature to return to the top of Home. The app loads the Gothic S directly for the Dock.
 
 ## What’s new in 1.4.5 · build 46
 

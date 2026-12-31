@@ -240,6 +240,7 @@ actor MusicAPI {
 struct DecodedArt:Sendable {
   let image:CGImage
   let accent:Int
+  var secondary:Int? = nil
   static func decode(_ bytes:Data,limit:Int)->Self? {
     guard bytes.count < 24_000_000,let source=CGImageSourceCreateWithData(bytes as CFData,nil),
       let bitmap=CGImageSourceCreateThumbnailAtIndex(source,0,[
@@ -247,29 +248,41 @@ struct DecodedArt:Sendable {
         kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary)
     else { return nil }
     var rgb=0xf07b70
-    if limit >= 320, let context=CGContext(data:nil,width:8,height:8,bitsPerComponent:8,bytesPerRow:32,
+    var secondary:Int?
+    if limit >= 320, let context=CGContext(data:nil,width:16,height:16,bitsPerComponent:8,bytesPerRow:64,
         space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
        let data=context.data?.assumingMemoryBound(to:UInt8.self) {
       context.interpolationQuality = .medium
-      context.draw(bitmap,in:CGRect(x:0,y:0,width:8,height:8))
+      context.draw(bitmap,in:CGRect(x:0,y:0,width:16,height:16))
       var bins=Array(repeating:(w:0,r:0,g:0,b:0),count:64)
-      for i in stride(from:0,to:256,by:4) {
+      for i in stride(from:0,to:1024,by:4) {
         let r=Int(data[i]),g=Int(data[i+1]),b=Int(data[i+2])
         let hi=max(r,g,b), lo=min(r,g,b)
-        guard data[i+3]>210,hi-lo>22,hi>45,lo<215 else {continue}
+        guard data[i+3]>210,hi-lo>13,hi>36,lo<229 else {continue}
         let index=(r/64)*16+(g/64)*4+b/64
         let weight=min(120,hi-lo)
         let old=bins[index]
         bins[index]=(old.w+weight,old.r+r*weight,old.g+g*weight,old.b+b*weight)
       }
       if let bin=bins.max(by:{$0.w<$1.w}),bin.w>0 {
-        let lo=min(bin.r,bin.g,bin.b),hi=max(bin.r,bin.g,bin.b)
-        let lift=bin.g==lo ? 135:113
-        func tone(_ x:Int)->Int {lift+(x-lo)*(225-lift)/max(1,hi-lo)}
-        rgb=tone(bin.r)<<16 | tone(bin.g)<<8 | tone(bin.b)
+        func tint(_ v:(w:Int,r:Int,g:Int,b:Int))->Int {
+          let lo=min(v.r,v.g,v.b),hi=max(v.r,v.g,v.b)
+          let lift=v.g==lo ? 125:105
+          func tone(_ x:Int)->Int {lift+(x-lo)*(231-lift)/max(1,hi-lo)}
+          return tone(v.r)<<16 | tone(v.g)<<8 | tone(v.b)
+        }
+        rgb=tint(bin)
+        // Skip neighbouring shades of the dominant hue.
+        for candidate in bins.sorted(by:{$0.w>$1.w}) where candidate.w>bin.w/18 {
+          let other=tint(candidate)
+          let distance=[0,8,16].reduce(0){sum,shift in
+            sum+abs(((rgb>>shift)&255)-((other>>shift)&255))
+          }
+          if distance>85 {secondary=other;break}
+        }
       }
     }
-    return .init(image:bitmap,accent:rgb)
+    return .init(image:bitmap,accent:rgb,secondary:secondary)
   }
 }
 @MainActor final class CoverStore {

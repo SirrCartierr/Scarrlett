@@ -286,7 +286,20 @@ struct Rail:View {
           }.buttonStyle(.plain)
         }
       }
-      if canHide && shelf.title=="Recommended Albums" {
+      .frame(height:shelf.title=="Made for You" ? 30:nil)
+      if shelf.title=="Made for You" && shelf.cards.isEmpty {
+        HStack(spacing:19) {
+          ForEach(0..<12,id:\.self) { _ in
+            VStack(alignment:.leading,spacing:9) {
+              RoundedRectangle(cornerRadius:13).frame(width:152,height:152)
+              Capsule().frame(width:115,height:10)
+              Capsule().frame(width:77,height:8)
+            }
+          }
+        }.foregroundStyle(.white.opacity(0.09)).fixedSize()
+          .frame(minWidth:0,maxWidth:.infinity,minHeight:211,maxHeight:211,alignment:.leading)
+          .clipped().accessibilityElement(children:.ignore).accessibilityLabel("Loading recommendations")
+      } else if canHide && shelf.title=="Recommended Albums" {
         AlbumFlow(p:p,cards:shelf.cards)
       } else {
         ScrollView(.horizontal) {
@@ -302,6 +315,7 @@ struct Rail:View {
             }.padding(.vertical,5).scrollTargetLayout()
           }
         }.scrollIndicators(.never).scrollTargetBehavior(.viewAligned)
+          .frame(height:shelf.title=="Made for You" ? 211:nil)
       }
     }.padding(.horizontal,4)
   }
@@ -331,7 +345,7 @@ struct DiscoveryView:View {
     }.padding(.horizontal,4)
   }
   var body:some View {
-    let fresh = exploring ? d.exploreSections : d.homeSections(p.recent)
+    let fresh = exploring ? d.exploreSections : d.homeSections(p.recent,hasLikedSeed:p.recent.isEmpty && p.likes.items.contains{$0.source=="YouTube Music" && $0.uri != nil})
     let shelves = d.visible(pinned.isEmpty ? fresh:pinned,home:!exploring)
     let locked = !atTop || hovering || scrolling || d.now || !d.path.isEmpty
     let revision = fresh.map { [$0.title]+$0.cards.map(\.id) }
@@ -368,6 +382,10 @@ struct DiscoveryView:View {
       .onChange(of:revision,initial:true) {
         if !locked || pinned.isEmpty { pinned=fresh }
         else {
+          if let i=pinned.firstIndex(where:{$0.title=="Made for You" && $0.cards.isEmpty}) {
+            if let mix=fresh.first(where:{$0.title=="Made for You"}) {pinned[i]=mix}
+            else {pinned.remove(at:i)}
+          }
           let existing=Set(pinned.map(\.id))
           pinned.append(contentsOf:fresh.filter { !existing.contains($0.id) })
         }

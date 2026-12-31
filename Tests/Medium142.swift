@@ -58,7 +58,14 @@ import SwiftUI
       precondition(style.glow==0 && style.colours(accent:p.accent,theme:0,contrast:false)[1].rgb==p.accent)
     }
     precondition(shades.count>1)
-    p.applyArtworkTint(0xf07b70);precondition(p.accent==0xf07b70)
+    var neutral=Set<Int>()
+    for song in songs {
+      p.uri=song.uri
+      p.applyArtworkTint(0xf07b70)
+      neutral.insert(p.accent)
+      precondition(p.accent != 0xf07b70 && style.colours(accent:p.accent,theme:0,contrast:false)[1].rgb==p.accent)
+    }
+    precondition(neutral.count>1)
     p.uri=nil;p.info=songs[0].song
     p.likes.protectOriginal=true
     d.set(true,forKey:"skipDisliked")

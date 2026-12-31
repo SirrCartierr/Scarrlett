@@ -23,7 +23,16 @@ import UniformTypeIdentifiers
     get { tintMode == "custom" ? customTint : tintMode == "red" ? 0xf07b70 : artworkTint }
     set {artworkTint=newValue}
   }
-  func applyArtworkTint(_ newValue:Int) {
+  var secondaryTint:Int?
+  func applyArtworkTint(_ newValue:Int,secondary:Int?=nil) {
+      secondaryTint=secondary
+      if newValue==0xf07b70,let key=uri ?? info?.key {
+        // A stable cool or amber palette for neutral sleeves and missing art.
+        let choices=[0x83c9ef,0xeac17f,0x94d6b1,0xb2acf6,0x83d6d3,0xc7da92,0xe7ac80]
+        let hash=key.utf8.reduce(0){($0*31+Int($1))%65521}
+        artworkTint=choices[hash%choices.count]+(hash/7%15)*0x010101
+        return
+      }
       guard newValue != 0xf07b70, let id=uri ?? info?.key else {artworkTint=newValue;return}
       // Vary the shade for tracks sharing an album, preserving the cover hue.
       let seed=id.utf8.reduce(0){($0*31+Int($1))%61}
@@ -648,7 +657,7 @@ import UniformTypeIdentifiers
     tintFallback=Task { [weak self] in
       try? await Task.sleep(for:.milliseconds(550))
       guard !Task.isCancelled,let self,selectionID==pending,cover==nil else{return}
-      artworkTint=0xf07b70
+      applyArtworkTint(0xf07b70)
     }
     time = 0
     alternatives = []
@@ -1036,7 +1045,7 @@ import UniformTypeIdentifiers
           let data = try? await artwork.load(.dataValue), !Task.isCancelled
         {
           if let art=await Task.detached(operation:{ DecodedArt.decode(data,limit:960) }).value,!Task.isCancelled {
-            applyArtworkTint(art.accent)
+            applyArtworkTint(art.accent,secondary:art.secondary)
             cover=NSImage(cgImage:art.image,size:.zero)
           }
         }
@@ -1341,7 +1350,7 @@ extension Player {
     status = "Connecting…"
     mark("metadata")
     if let art=warm?.photo {
-      applyArtworkTint(art.accent);cover=NSImage(cgImage:art.image,size:.zero)
+      applyArtworkTint(art.accent,secondary:art.secondary);cover=NSImage(cgImage:art.image,size:.zero)
     }
     let selection=selectionID
     let savedCover=likes.artwork(likes.items.first(where:{$0.uri == id})?.song ?? track.song)
@@ -1350,13 +1359,13 @@ extension Player {
         guard let data=try? Data(contentsOf:savedCover) else { return nil as DecodedArt? }
         return DecodedArt.decode(data,limit:960)
       }).value,!Task.isCancelled,uri == id,selectionID == selection {
-        applyArtworkTint(art.accent)
+        applyArtworkTint(art.accent,secondary:art.secondary)
         cover=NSImage(cgImage:art.image,size:.zero)
       }
       for address in [track.image, "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"].compactMap({ $0 }) {
         guard !Task.isCancelled, let url = URL(string:address), url.scheme == "https" else { return }
         if let art=await artwork(address),!Task.isCancelled,uri == id,selectionID == selection {
-          applyArtworkTint(art.accent)
+          applyArtworkTint(art.accent,secondary:art.secondary)
           cover=NSImage(cgImage:art.image,size:.zero)
           return
         }

@@ -45,6 +45,12 @@ import SwiftUI
         .onAppear {
         updates.start(accounts)
         NSApp.setActivationPolicy(.regular)
+        // Use the installed artwork even when macOS retains an older icon.
+        if let url=Bundle.main.url(forResource:"AppIcon",withExtension:"icns"),
+           let icon=NSImage(contentsOf:url) {
+          NSApp.applicationIconImage=icon
+          NSApp.dockTile.display()
+        }
         NSApp.activate(ignoringOtherApps: true)
         if CommandLine.arguments.contains("--sign-in"),!handledSignInRequest {
           accounts.selectSettings(.account)
@@ -254,8 +260,13 @@ struct Deck: View {
     GeometryReader { geo in
       let w = geo.size.width
       HStack(spacing:10) {
-        Text("Scarrlett").font(.custom("SnellRoundhand-Bold",fixedSize:33))
-          .fixedSize().rotationEffect(.degrees(-4)).padding(.horizontal,4)
+        Button {
+          closeSearch()
+          withAnimation(motion) { d.returnHome() }
+        } label: {
+          Text("Scarrlett").font(.custom("SnellRoundhand",fixedSize:36))
+            .fixedSize().padding(.horizontal,4).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Scarrlett, go to Home").help("Go to Home")
         search.frame(minWidth:142,idealWidth:w * 0.24,maxWidth:310).padding(.leading,6).zIndex(2)
         Spacer(minLength:0)
         if !focus { navigation(compact:w < 910) }
@@ -406,7 +417,7 @@ struct Deck: View {
     }
     .padding(.horizontal,32).padding(.top,14).padding(.bottom,28)
     .frame(minWidth:750,minHeight:520)
-    .background(Aura(p:p,look:look,nowPlaying:d.now,miniature:covered).overlay(Color.black.opacity(d.now || p.cover == nil ? 0:0.31).ignoresSafeArea()))
+    .background(Aura(p:p,look:look,nowPlaying:d.now,miniature:covered,browsing:true))
     .foregroundStyle(.white).environment(\.colorScheme,.dark).preferredColorScheme(.dark)
     .onAppear { if p.info == nil && p.source == "Preview" { p.select("YouTube Music") } }
     .task(id:p.connecting ? p.selectionID:nil) {

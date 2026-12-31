@@ -195,6 +195,10 @@ enum Detail {
   let defaults:UserDefaults
   init(_ storage:UserDefaults = .standard) {
     defaults=storage
+    if let data=storage.data(forKey:"home.mix.v1"),
+       let tracks=try? JSONDecoder().decode([LikedTrack].self,from:data) {
+      personal=tracks.prefix(32).map(MusicCard.recording)
+    }
     region=storage.string(forKey:"chartRegion") ?? "MY"
     hidden=Set(storage.stringArray(forKey:"hiddenDiscovery") ?? [])
     searches=storage.stringArray(forKey:"recentSearches.v1") ?? []
@@ -211,6 +215,7 @@ enum Detail {
         if let t=card.track {return allows(t)}
         return !hidden.contains("Artist · "+SongInfo.normalized(card.kind == .artist ? card.title:card.subtitle))
       }
+      if shelf.cards.isEmpty && shelf.title=="Made for You" {return shelf}
       return cards.isEmpty ? nil:Shelf(shelf.title,cards)
     }
   }
@@ -232,6 +237,12 @@ enum Detail {
   var active:Destination { now ? .player : tab }
   var term:String { query.trimmingCharacters(in:.whitespacesAndNewlines) }
 
+  func returnHome() {
+    select(.home)
+    path.removeAll()
+    query=""
+    homeScroll.scrollTo(edge:.top)
+  }
   func select(_ value: Destination) {
     showingSuggestions = false
     if value == .player { now = true; return }
@@ -315,21 +326,40 @@ enum Detail {
     if let next=try? await my,chartRequest==request,!next.isEmpty { malaysia=next }
     if let next=try? await world,chartRequest==request,!next.isEmpty { global=next }
   }
+  private var firstMixPending=true
+  private var mixRequest=UUID()
   func personalise(_ seed:LikedTrack?) async {
-    guard let seed, let id = seed.uri else { personal = []; artist = []; return }
-    try? await Task.sleep(for:.milliseconds(900))
-    guard !Task.isCancelled else { return }
-    async let mix = MusicAPI.shared.get(.radio(id))
-    var related = [MusicCard]()
-    if let artistID = seed.artistID {
-      related = (try? await MusicAPI.shared.get(.collection(artistID))) ?? []
+    let request=UUID()
+    mixRequest=request
+    defer { if mixRequest==request {firstMixPending=false} }
+    guard let seed,let id=seed.uri else {
+      personal=[]; artist=[]
+      defaults.removeObject(forKey:"home.mix.v1")
+      return
     }
-    let fresh = (try? await mix) ?? []
-    guard !Task.isCancelled else { return }
-    if !fresh.isEmpty { personal = fresh.filter { $0.id != id } }
-    if !related.isEmpty { artist = related }
+    if !firstMixPending {try? await Task.sleep(for:.milliseconds(900))}
+    guard !Task.isCancelled,mixRequest==request else{return}
+    async let related=relatedCards(seed.artistID)
+    let fresh=(try? await MusicAPI.shared.get(.radio(id))) ?? []
+    guard !Task.isCancelled,mixRequest==request else{return}
+    let next=fresh.filter{$0.id != id}
+    if !next.isEmpty {
+      personal=next
+      let tracks=Array(next.songs.filter{$0.file==nil && $0.uri != nil}.prefix(32))
+      if !tracks.isEmpty,let data=try? JSONEncoder().encode(tracks) {
+        defaults.set(data,forKey:"home.mix.v1")
+      }
+    }
+    firstMixPending=false
+    let more=await related
+    guard !Task.isCancelled,mixRequest==request else{return}
+    if !more.isEmpty {artist=more}
   }
-  func homeSections(_ recent:[LikedTrack]) -> [Shelf] {
+  private func relatedCards(_ id:String?) async -> [MusicCard] {
+    guard let id else{return []}
+    return (try? await MusicAPI.shared.get(.collection(id))) ?? []
+  }
+  func homeSections(_ recent:[LikedTrack],hasLikedSeed:Bool=false) -> [Shelf] {
     let history = recent.prefix(24).map(MusicCard.recording)
     let prior = Set(history.map(\.id))
     let familiar = history + history.compactMap(\.album)
@@ -350,7 +380,7 @@ enum Detail {
       Shelf("New Releases",releases),
       Shelf("Similar Artists",artist.only(.artist)),
       Shelf("Recommended Playlists",more)
-    ].filter { !$0.cards.isEmpty }
+    ].filter { !$0.cards.isEmpty || ($0.title=="Made for You" && firstMixPending && (recent.first?.uri != nil || (recent.isEmpty && hasLikedSeed))) }
   }
   var exploreSections:[Shelf] {
     let releases = explore.only(.album)
