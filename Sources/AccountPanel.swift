@@ -127,6 +127,9 @@ struct AccountPanel: View {
             Button("Sign Out Everywhere…") { globalConfirm = true }
           }.fixedSize()
         }
+      } else if accounts.needsUnlock {
+        Text("Your saved library is locked. Guest changes stay separate.")
+        Button("Unlock saved account…") { accounts.unlockAccount() }
       } else {
         Text("Take your library to another Mac").font(.headline)
         Text(
@@ -270,8 +273,8 @@ struct AccountPanel: View {
         .buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 8).background(
           Color(rgb: p.accent).opacity(0.48), in: Capsule()
         ).crystal().disabled(accounts.busy)
-        Button(accounts.session == nil ? "Sign-in options" : "Account & Sync") {
-          accounts.settingsPage = .account
+        Button(accounts.needsUnlock ? "Unlock account…" : (accounts.session == nil ? "Sign-in options" : "Account & Sync")) {
+          if accounts.needsUnlock { accounts.unlockAccount() } else { accounts.settingsPage = .account }
         }
         .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8).crystal()
       }.controlSize(.large)

@@ -244,13 +244,24 @@ struct TransferList: Identifiable, Sendable {
       kSecAttrAccount as String: owner,
     ]
   }
+  private var loadedOwner: String?
   func start(_ p: Player) {
     migration.start(p)
     owner = p.library.owner?.uuidString ?? "guest"
+  }
+  private(set) var needsUnlock = false
+  func restoreIfNeeded(_ p: Player, interactive: Bool = false) {
+    let current = p.library.owner?.uuidString ?? "guest"
+    guard loadedOwner != current || (interactive && needsUnlock) else { return }
+    loadedOwner = current
+    owner = current
+    grant = nil
     var q = query
     q[kSecReturnData as String] = true
     var data: CFTypeRef?
-    if SecItemCopyMatching(q as CFDictionary, &data) == errSecSuccess, let d = data as? Data {
+    let result = SavedAccess.read(q, &data, interactive: interactive)
+    needsUnlock = result != errSecSuccess && result != errSecItemNotFound
+    if result == errSecSuccess, let d = data as? Data {
       grant = try? JSONDecoder().decode(Grant.self, from: d)
     }
   }
@@ -433,6 +444,8 @@ struct SpotifyForm: View {
       if model.busy {
         ProgressView().controlSize(.small)
         Button("Cancel") { model.task?.cancel() }
+      } else if model.needsUnlock {
+        Button("Unlock Spotify…") { model.restoreIfNeeded(p, interactive: true) }
       } else if model.grant == nil {
         Button("Connect") {
           model.perform {

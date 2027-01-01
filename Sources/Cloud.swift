@@ -106,14 +106,33 @@ enum Cloud {
   }
 }
 
+// The login keychain uses the legacy macOS backend. Keep its interaction
+// setting scoped to one synchronous read, never across a suspension point.
+@MainActor enum SavedAccess {
+  static func read(_ query: [String:Any], _ value: inout CFTypeRef?, interactive: Bool) -> OSStatus {
+    if interactive { return SecItemCopyMatching(query as CFDictionary, &value) }
+    var previous = DarwinBoolean(false)
+    guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+          SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+      return errSecInteractionNotAllowed
+    }
+    defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+    var quiet = query
+    quiet[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+    return SecItemCopyMatching(quiet as CFDictionary, &value)
+  }
+}
+
 enum Credential {
+  enum Access: Error { case locked }
   static var query:[String:Any] {
     [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"com.sirrcartierr.scarrlett.auth",kSecAttrAccount as String:Cloud.base]
   }
-  static func load()throws->CloudSession? {
+  @MainActor static func load(interactive: Bool = false)throws->CloudSession? {
     var q=query; q[kSecReturnData as String]=true
     var value:CFTypeRef?
-    let status=SecItemCopyMatching(q as CFDictionary,&value)
+    let status=SavedAccess.read(q, &value, interactive: interactive)
+    if status == errSecInteractionNotAllowed || status == errSecUserCanceled || status == errSecAuthFailed { throw Access.locked }
     if status==errSecItemNotFound {return nil}
     guard status==errSecSuccess,let data=value as? Data else{throw StoreFailure.write}
     return try JSONDecoder().decode(CloudSession.self,from:data)
@@ -244,6 +263,7 @@ enum Credential {
   var editFromSettings=false
   var busy=false
   var note=""
+  var needsUnlock=false
   var mergePrompt=false
   var lastSync:Date?
   private let login=LoginWindow()
@@ -275,7 +295,28 @@ enum Credential {
         player=Self.make(stored.user.id)
         bind()
       }
-    } catch {note="Couldn’t open your session in Keychain. Sign in again."}
+    } catch Credential.Access.locked { needsUnlock=true }
+    catch {note="Couldn’t open your session in Keychain. Sign in again."}
+  }
+  func unlockAccount() {
+    guard needsUnlock, !busy, session == nil else { return }
+    do {
+      guard let stored = try Credential.load(interactive: true) else {
+        needsUnlock=false
+        note="Saved account unavailable. Sign in again."
+        return
+      }
+      let next=Self.make(stored.user.id)
+      guard next.library.available else {note="Couldn’t open your library.";return}
+      player.library.changed=nil
+      player.detach()
+      generation=UUID()
+      session=stored
+      player=next
+      needsUnlock=false
+      note=""
+      bind()
+    } catch { note="Account still locked. You can keep listening as a guest." }
   }
   var store:CollectionStore {player.library}
   private func bind() {
@@ -288,6 +329,7 @@ enum Credential {
     sync()
   }
   func signIn() {
+    if needsUnlock { unlockAccount(); return }
     guard !busy else{return}
     busy=true;signingIn=true;note=""
     let mark=generation

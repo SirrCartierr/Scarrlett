@@ -92,8 +92,10 @@ struct ConnectionsView: View {
       switch item {
       case .listens:
         SpotifyForm(model: hub.spotify, p: p)
+          .onAppear { hub.spotify.restoreIfNeeded(p) }
         Divider()
         ServiceForm(model: hub.brainz)
+          .onAppear { hub.brainz.restoreIfNeeded() }
       case .remote: DeviceForm(model: hub.remote)
       default: DiscordForm(hub: hub, p: p)
       }
@@ -117,7 +119,9 @@ private struct ServiceForm: View {
       Text("ListenBrainz").font(.headline)
       Spacer()
       if model.busy { ProgressView().controlSize(.small) }
-      if model.user.isEmpty {
+      if model.needsUnlock {
+        Button("Unlock ListenBrainz…") { model.restoreIfNeeded(interactive: true) }
+      } else if model.user.isEmpty {
 
         Button("Sign in") {
           model.connect(ListenAccount(server: "https://api.listenbrainz.org")) {
@@ -131,7 +135,7 @@ private struct ServiceForm: View {
     Text("Share current playback and listening history with this service.").font(.callout)
       .foregroundStyle(.secondary)
 
-    if model.user.isEmpty {
+    if model.user.isEmpty && !model.needsUnlock {
       DisclosureGroup("Use a token or custom server") {
         VStack(alignment: .leading, spacing: 10) {
           SecureField("User token", text: $token)

@@ -12,6 +12,14 @@ import SwiftUI
   var body: some Scene {
     Window("Scarrlett", id: "player") {
       Deck(p:p,accounts:accounts).modifier(ConnectionLifecycle(p:p))
+        .safeAreaInset(edge: .top) {
+          if accounts.needsUnlock && !accounts.showingSettings {
+            HStack {
+              Label("Guest mode", systemImage: "lock")
+              Button("Unlock saved account…") { accounts.unlockAccount() }
+            }.padding(6)
+          }
+        }
         .id(ObjectIdentifier(p)).defaultAppStorage(p.library.defaults).environment(\.locale,locale)
         .onOpenURL { url in
           guard SpaceInvite(url.absoluteString) != nil else{return}

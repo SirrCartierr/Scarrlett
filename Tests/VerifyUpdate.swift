@@ -5,6 +5,18 @@ let args = CommandLine.arguments
 let plist = NSDictionary(contentsOfFile:args[1]+"/Contents/Info.plist")!
 let key = try Curve25519.Signing.PublicKey(rawRepresentation:Data(base64Encoded:plist["SUPublicEDKey"] as! String)!)
 let feed = try String(contentsOfFile:args[2],encoding:.utf8)
+// Verify the exact signed bytes without opening the publisher's Keychain.
+let bytes = try Data(contentsOf: URL(fileURLWithPath: args[2]))
+let marker = Data("<!-- sparkle-signatures:\n".utf8)
+guard let boundary = bytes.range(of: marker),
+      let trailer = String(data: bytes[boundary.upperBound...], encoding: .utf8)
+else { fatalError("Missing feed signature") }
+let lines = trailer.split(separator: "\n")
+precondition(lines.count == 3 && lines[0].hasPrefix("edSignature: ") &&
+             lines[1] == "length: \(boundary.lowerBound)" && lines[2] == "-->")
+let feedSignature = Data(base64Encoded: String(lines[0].dropFirst("edSignature: ".count)))!
+precondition(key.isValidSignature(feedSignature, for: bytes.prefix(boundary.lowerBound)))
+print("PASS feed signed with embedded key.")
 let zip = try Data(contentsOf:URL(fileURLWithPath:args[3]))
 let version = plist["CFBundleShortVersionString"] as! String
 let build = plist["CFBundleVersion"] as! String

@@ -63,7 +63,7 @@ struct ListenAccount: Codable, Sendable {
     var r = URLRequest(
       url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     r.setValue(
-      "Scarrlett/1.5.3 (https://github.com/SirrCartierr/Scarrlett)",
+      "Scarrlett/1.5.4 (https://github.com/SirrCartierr/Scarrlett)",
       forHTTPHeaderField: "User-Agent")
     r.httpShouldHandleCookies = false
     r.setValue("Token " + token, forHTTPHeaderField: "Authorization")
@@ -116,7 +116,7 @@ struct ListenAccount: Codable, Sendable {
       "artist_name": s.artist, "track_name": s.title,
       "additional_info": [
         "media_player": "Scarrlett", "submission_client": "Scarrlett",
-        "submission_client_version": "1.5.3",
+        "submission_client_version": "1.5.4",
       ],
     ]
     if !s.album.isEmpty { metadata["release_name"] = s.album }
@@ -157,14 +157,25 @@ struct ListenAccount: Codable, Sendable {
       kSecAttrAccount as String: identifier,
     ]
   }
+  private var pendingRestore = false
   func start(_ p: Player, _ name: String) {
     defaults = p.library.defaults
     identifier = name + "." + (p.library.owner?.uuidString ?? "guest")
-    guard defaults?.bool(forKey: identifier + ".enabled") == true else { return }
+    pendingRestore = defaults?.bool(forKey: identifier + ".enabled") == true
+    if pendingRestore && !queue.isEmpty { restoreIfNeeded() }
+  }
+  private(set) var needsUnlock = false
+  func restoreIfNeeded(interactive: Bool = false) {
+    guard pendingRestore || (interactive && needsUnlock) else { return }
+    pendingRestore = false
     var q = query
     var out: CFTypeRef?
     q[kSecReturnData as String] = true
-    if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+    let result = SavedAccess.read(q, &out, interactive: interactive)
+    needsUnlock = result != errSecSuccess && result != errSecItemNotFound
+    if needsUnlock { status = "Unlock to resume sharing listens."; return }
+    status = ""
+    if result == errSecSuccess, let data = out as? Data,
       let saved = try? JSONDecoder().decode(ListenAccount.self, from: data)
     {
       account = saved
@@ -245,6 +256,8 @@ struct ListenAccount: Codable, Sendable {
     }
   }
   func stop() {
+    needsUnlock = false
+    pendingRestore = false
     auth?.cancel()
     sender?.cancel()
     live?.cancel()
@@ -284,6 +297,7 @@ struct ListenAccount: Codable, Sendable {
   }
   func retryNow() { retry = 0 }
   func poll(_ p: Player, _ position: Double, _ playing: Bool) {
+    if playing && p.source != "Preview" { restoreIfNeeded() }
     guard let account else { return }
     let now = ProcessInfo.processInfo.systemUptime
     var song = p.info

@@ -31,8 +31,7 @@ else
   else
     DEVELOPER_ID=-
   fi
-  key=$("$tools/generate_keys" --account "$account" -p)
-  [[ $key == "$(cat Scripts/SparklePublicKey.txt)" ]] || { echo "Wrong Sparkle key"; exit 1; }
+  key=$(cat Scripts/SparklePublicKey.txt)
   [[ -n $key ]] || exit 1
   bash Scripts/check-release.sh
 fi
@@ -92,7 +91,6 @@ bash Scripts/audit-share.sh "$out/$file.zip" "$(cut -d " " -f1 "$out/$file.zip.s
 cp "Update-$version.md" "$out/$file.txt"
 "$tools/generate_appcast" --account "$account" --embed-release-notes --maximum-deltas 0 --download-url-prefix "$repo/download/v$version/" \
   --release-notes-url-prefix "$repo/download/v$version/" "$out"
-"$tools/sign_update" --account "$account" --verify "$out/appcast.xml"
 grep -q 'sparkle:edSignature=' "$out/appcast.xml"
 grep -q 'com.sirrcartierr.scarrlett' "$out/appcast.xml"
 grep -q "$repo/download/v$version/$file.zip" "$out/appcast.xml"
