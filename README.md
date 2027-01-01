@@ -2,11 +2,18 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.5.0](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.0/Scarrlett-1.5.0.zip)** · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.0.md)
+**[Download Scarrlett 1.5.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.1/Scarrlett-1.5.1.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.1.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
+
+## What’s new in 1.5.1 · build 54
+
+- Both lyric views wait for the first timed word and fill missing word endings progressively.
+- Settings no longer puts a red focus outline around whole groups. Search results use a subtle highlight.
+- Release packaging removes local build paths and checks the archive for sensitive data.
+- Added a first-install guide and a memory sampling script for testers.
 
 ## What’s new in 1.5.0 · build 53
 

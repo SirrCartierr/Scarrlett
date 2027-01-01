@@ -23,7 +23,6 @@ struct AccountPanel: View {
   @State private var selection = 0
   @State private var submit = 0
   @FocusState private var searching: Bool
-  @FocusState private var focused: String?
   @AppStorage("profile.name") private var name = ""
   @AppStorage("profile.photo") private var photo = Data()
   @AppStorage("look") private var look = Look.original
@@ -532,7 +531,6 @@ struct AccountPanel: View {
     Task { @MainActor in
       await Task.yield()
       proxy.scrollTo(item, anchor: .center)
-      focused = item.rawValue
     }
   }
 
@@ -630,6 +628,7 @@ struct AccountPanel: View {
                   VStack(alignment: .leading, spacing: 16) {
                     ForEach(accounts.settingsPage.items, id: \.self) { item in
                       if item != accounts.settingsPage.items.first { Divider() }
+                      // Only the controls should take keyboard focus, never the entire section.
                       VStack(alignment: .leading, spacing: 8) {
                         control(item)
                         if !item.detail.isEmpty {
@@ -637,7 +636,6 @@ struct AccountPanel: View {
                             horizontal: false, vertical: true)
                         }
                       }.frame(maxWidth: .infinity, alignment: .leading).id(item)
-                        .focusable().focused($focused, equals: item.rawValue)
                     }
                   }.settingsContent(isProfile: profileVisible)
                 } else if results.isEmpty {
@@ -656,11 +654,13 @@ struct AccountPanel: View {
                       .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                       .padding(5)
                     }.buttonStyle(.plain).settingsGlass(interactive: true)
-                      .overlay(
-                        RoundedRectangle(cornerRadius: 22).strokeBorder(
-                          Color(rgb: p.accent).opacity(index == selection ? 0.9 : 0), lineWidth: 1.5
-                        ).allowsHitTesting(false)
-                      ).id(index)
+                      .background {
+                        if index == selection {
+                          RoundedRectangle(cornerRadius: 22).fill(Color(rgb:p.accent).opacity(0.14))
+                        }
+                      }
+                      .accessibilityAddTraits(index == selection ? .isSelected : [])
+                      .id(index)
                   }
                 }
               }.frame(maxWidth: 720, alignment: .leading).padding(compact ? 16 : 32).frame(

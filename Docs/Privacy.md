@@ -38,3 +38,11 @@ Playlist links are parsed locally. Scarrlett sends the playlist ID to Spotify af
 Connecting ListenBrainz shares current and eligible past plays, including track metadata and timestamps, with the selected service. A custom ListenBrainz server receives the token you enter. Session credentials are stored per profile in the Mac Keychain. Pending listens stay in local profile preferences until accepted or disconnected. Disconnect clears the local queue and credentials. Previously submitted activity stays with the service.
 
 Discord activity can expose track details, public links, cover URLs and progress to other people. Hide details sends generic listening activity. Disable Rich Presence to close the session. The Stream Deck bridge accepts approved loopback controls and reports playback and volume. Scarrlett Link uses an encrypted nearby session with a paired iPhone and sends titles, artist, artwork addresses, progress and upcoming titles. The iPhone may load cover images from their hosts. Pairing expires on disconnect. Accent settings travel with saved styles. Service credentials and device pairing stay local.
+
+## Playback and shared rooms
+
+Searching and streaming contact YouTube Music and media hosts with queries or recording IDs. Guest mode still uses the network. For offline use, play local files with online lyrics and automatic checks disabled.
+
+Starting or joining Soundspace connects to Supabase Realtime. The relay sees connection metadata and a room identifier. Participants receive encrypted room messages including display names, shared track information, queue and playback controls. Each player retrieves its own audio. Anyone with the invitation can join. Leave the room to stop participating and use a new invitation if one leaks.
+
+The Advanced diagnostics export includes app version, build, OS version, pending edit count and library availability. Sharing it is optional. The [connections guide](Connections.md) describes optional device integrations.

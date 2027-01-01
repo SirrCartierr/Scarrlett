@@ -209,7 +209,7 @@ private struct VerseButton:View {
         }.buttonStyle(.plain).accessibilityLabel(verse.line.words.isEmpty ? "Instrumental":verse.line.words)
           .contextMenu {
             Button("Sync this line to now") {
-              p.adjust(p.offset + verse.line.time - p.displayTime)
+              p.adjust(p.offset + verse.line.vocalStart - p.displayTime)
             }
             Button("Show lyrics 0.1 s later") { p.adjust(p.offset-0.1) }
             Button("Show lyrics 0.1 s earlier") { p.adjust(p.offset+0.1) }
@@ -346,7 +346,7 @@ struct Karaoke:View {
                   VerseButton(p:p,verse:row,s:s,colours:colours,distance:max(-2,min(2,i-current)),end:end,plain:plain,effects:effects) {
                     endBrowsing()
                     if preview {
-                      if owner !== p { p.time=row.line.time }
+                      if owner !== p { p.time=row.line.vocalStart }
                     } else { p.seekLyric(row.line) }
                     if target?.line == i {
                       if preview { move(animated:false,force:true) }

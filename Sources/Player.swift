@@ -335,7 +335,13 @@ import UniformTypeIdentifiers
     default:return original
     }
   }
+  private var vocalStarts = [Double]()
   var sheet = LyricSheet() { didSet {
+    vocalStarts = sheet.lines.map(\.vocalStart)
+    // Keep binary search ordered on overlapping or malformed timestamps.
+    for i in vocalStarts.indices where i+1 < vocalStarts.count {
+      if vocalStarts[i] >= sheet.lines[i+1].time { vocalStarts[i] = sheet.lines[i].time }
+    }
     sheetID=UUID()
     wordTimed=sheet.quality==3
     locate()
@@ -508,11 +514,10 @@ import UniformTypeIdentifiers
     if index != active { active=index }
   }
   func lineIndex(at t:Double)->Int? {
-    let lines=sheet.lines
-    var lo=0, hi=lines.count
+    var lo=0, hi=vocalStarts.count
     while lo < hi {
       let mid = (hi+lo)/2
-      if lines[mid].time <= t { lo=mid+1 } else { hi=mid }
+      if vocalStarts[mid] <= t { lo=mid+1 } else { hi=mid }
     }
     return lo == 0 ? nil:lo-1
   }
@@ -904,7 +909,7 @@ import UniformTypeIdentifiers
     case .shuffle(let on): shuffle = on
     }
   }
-  func seekLyric(_ line:Line) { seek(line.time-effectiveOffset) }
+  func seekLyric(_ line:Line) { seek(line.vocalStart-effectiveOffset) }
   func seek(_ t: Double) { control(.seek(max(0, min(duration, t)))) }
   private func advance() {
     if index + 1 < tracks.count {

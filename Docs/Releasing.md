@@ -22,3 +22,19 @@ The distribution script pins [Sparkle 2.11.0](https://sparkle-project.org/docume
 4. Upload the signed files together to a draft release tagged `vVERSION`, with `Scarrlett-VERSION.zip` and `appcast.xml`. Publish as Latest only after the checks pass. The feed URL is `https://github.com/SirrCartierr/Scarrlett/releases/latest/download/appcast.xml`. Verify the downloaded bytes, redirects and update check on a previous installation. Keep earlier signed builds available. Use a higher build number for a corrective release.
 
 The 1.2.0 preview has no active signed installation feed. The signed and notarised process, including real replacement of an installed app, is unverified.
+
+## Before sharing with friends
+
+Keep the tested ZIP digest separately. Run the following on a fresh download, using the tested digest, version and build. Append a diagnostics text file after public to scan it as well. The local mode skips Developer ID, stapling and Gatekeeper and cannot approve distribution.
+
+    bash Scripts/audit-share.sh "$download" "$digest" "$version" "$build" public
+
+Inspect service permissions, licenses for fonts, artwork, lyrics and bundled dependencies, and provider limits before inviting testers. Hold distribution for unresolved permissions. A pattern scan cannot replace manual review.
+
+Use two independent testers and disposable Mac profiles. Record only tester A/B, chip, macOS, build, outcome and retest. Each follows [First listen](Friends.md) unaided. Check guest imports, then account A, relaunch, sign out and confirm account B sees no A data. Interrupt a staged upgrade from 1.4.6, restore the old copy and verify library, settings and queue before retrying.
+
+Run the following during one hour of queued playback. Keep the same process. Alternate search and Cover Flow with returns to Home. Compare Home samples after warmup. Investigate sustained increases and repeat with the same queue.
+
+    bash Scripts/listening-memory.sh > .build/listening.csv
+
+Listen through five full tracks, especially seconds 29–30. Separately seek, switch Bluetooth output, disconnect and restore Wi-Fi, sleep and wake. Record any gaps, duplicate audio, queue changes and position loss. At 750 × 520 and full screen try long titles, keyboard navigation, Reduce Motion, both lyric layouts and skipping tracks.

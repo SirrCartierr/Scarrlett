@@ -8,6 +8,13 @@ import SwiftUI
     try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
     defer {defaults.removePersistentDomain(forName:name);try? FileManager.default.removeItem(at:root)}
     let p=Player(likes:Likes(defaults,directory:root),lyrics:LyricDepot(directory:root))
+    let lead = Line(time:1,words:"one two",syllables:[
+      .init(time:1.5,text:"one",end:1.85), .init(time:2,text:"two",end:2)])
+    p.sheet = LyricSheet(lines:[lead, Line(time:3,words:"next")])
+    precondition(p.lineIndex(at:1.49)==nil && p.lineIndex(at:1.5)==0)
+    precondition(lead.cues[0].stop==1.85 && lead.cues[1].fraction(2.25)==0.5)
+    precondition(p.lineIndex(at:3)==1 && p.lineIndex(at:1.1)==nil)
+    print("PASS vocal onset, explicit end, incomplete tail and reverse seek")
     let b=p.styles
     let id="Fixture0001"
     let song=SongInfo(title:"Synthetic",artist:"Fixture",album:"Test",duration:30)

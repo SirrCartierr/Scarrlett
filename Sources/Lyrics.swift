@@ -427,6 +427,13 @@ extension Line {
       return min(1,(t-start)/(stop-start))
     }
   }
+  // Some providers timestamp the row before the vocalist enters.
+  var vocalStart: Double {
+    guard let first = syllables.first(where: { !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }),
+          first.time > time, first.time.isFinite, first.time < (finish ?? .infinity)
+    else { return time }
+    return first.time
+  }
   var cues:[Cue] {
     guard !syllables.isEmpty else { return [] }
     let source = words as NSString
@@ -437,7 +444,12 @@ extension Line {
       let match = source.range(of:value,options:.literal,range:NSRange(location:cursor,length:source.length-cursor))
       guard match.location != NSNotFound, part.time >= (list.last?.start ?? -.infinity),
             source.rangeOfComposedCharacterSequences(for:match) == match else { return [] }
-      let stop = part.end ?? (i+1 < syllables.count ? syllables[i+1].time : finish)
+      let next = i+1 < syllables.count ? syllables[i+1].time : nil
+      // Preserve real vocal stops. A missing or zero-length tail used to
+      // paint the entire last word on the frame it started.
+      let cadence = list.last.map { part.time - $0.start } ?? 0.35
+      let stop = [part.end, next, finish].compactMap { $0 }.first { $0 > part.time }
+        ?? part.time + min(0.65, max(0.20, cadence))
       list.append(.init(range:match,start:part.time,stop:stop))
       cursor = NSMaxRange(match)
     }

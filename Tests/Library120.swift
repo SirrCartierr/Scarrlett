@@ -131,7 +131,7 @@ import SwiftUI
       win.contentView=nil
     }
     let nav = player.browser
-    precondition(Destination.allCases.map(\.rawValue) == ["Home", "Explore", "Now Playing", "Library"])
+    precondition(Destination.allCases.map(\.rawValue) == ["Home", "Explore", "Now Playing", "Library", "Soundspace"])
     nav.select(.library)
     precondition(nav.librarySection == .liked && nav.playlistID == nil)
     nav.showLibrary(.playlists, playlist: mix.id)
@@ -259,7 +259,8 @@ import SwiftUI
       accounts.settingsPage=page
       try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"settings-"+page.rawValue,960,680)
     }
-    for page in [SettingsPage.general,.account,.sound,.appearance,.downloads,.lyrics] {
+    accounts.compactList=false
+    for page in SettingsPage.allCases {
       accounts.settingsPage=page
       try shot(AccountPanel(accounts:accounts).defaultAppStorage(defaults),"compact-"+page.rawValue,410,480)
     }

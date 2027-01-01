@@ -58,6 +58,7 @@ rm -rf "$contents/XPCServices"
 sign_component "$contents/Autoupdate"
 sign_component "$contents/Updater.app"
 sign_component "$fw"
+strip -S "$app/Contents/MacOS/Scarrlett"
 sign_component "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$stage/notarize.zip"
@@ -69,6 +70,9 @@ out="$stage/public"
 mkdir "$out"
 file="Scarrlett-$version"
 ditto -c -k --keepParent "$app" "$out/$file.zip"
+build=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
+(cd "$out" && shasum -a 256 "$file.zip" > "$file.zip.sha256")
+bash Scripts/audit-share.sh "$out/$file.zip" "$(cut -d " " -f1 "$out/$file.zip.sha256")" "$version" "$build" public
 cp "Update-$version.md" "$out/$file.txt"
 "$tools/generate_appcast" --maximum-deltas 0 --download-url-prefix "$repo/download/v$version/" \
   --release-notes-url-prefix "$repo/download/v$version/" "$out"
