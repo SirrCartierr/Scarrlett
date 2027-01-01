@@ -116,6 +116,10 @@ struct AccountPanel: View {
         }
         Divider()
         HStack {
+          if accounts.pendingSessionSave {
+            Button("Save refreshed session…") { accounts.saveSession() }.disabled(accounts.busy)
+              .help("Save this sign-in before quitting to avoid signing in again.")
+          }
           Button("Sync Now") { accounts.sync() }
           Button("Export Library…") { LibraryBackup.save(db) }
         }
@@ -129,7 +133,8 @@ struct AccountPanel: View {
         }
       } else if accounts.needsUnlock {
         Text("Your saved library is locked. Guest changes stay separate.")
-        Button("Unlock saved account…") { accounts.unlockAccount() }
+        Text(SavedAccess.tip).font(.callout)
+        Button("Unlock saved account…") { accounts.unlockAccount() }.help(SavedAccess.tip)
       } else {
         Text("Take your library to another Mac").font(.headline)
         Text(

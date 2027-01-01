@@ -106,21 +106,49 @@ enum Cloud {
   }
 }
 
-// The login keychain uses the legacy macOS backend. Keep its interaction
-// setting scoped to one synchronous read, never across a suspension point.
+// Keep automatic operations silent, including background token refreshes.
+// Never cache tokens or a failed lookup across processes.
 @MainActor enum SavedAccess {
-  static func read(_ query: [String:Any], _ value: inout CFTypeRef?, interactive: Bool) -> OSStatus {
-    if interactive { return SecItemCopyMatching(query as CFDictionary, &value) }
+  private struct Item: Hashable { let service: String; let account: String }
+  private static var refused = Set<Item>()
+  private static func item(_ q:[String:Any]) -> Item? {
+    guard let s=q[kSecAttrService as String] as? String,
+          let a=q[kSecAttrAccount as String] as? String else {return nil}
+    return Item(service:s,account:a)
+  }
+  static func quiet(_ operation: () -> OSStatus) -> OSStatus {
     var previous = DarwinBoolean(false)
     guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
           SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
       return errSecInteractionNotAllowed
     }
     defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
-    var quiet = query
-    quiet[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-    return SecItemCopyMatching(quiet as CFDictionary, &value)
+    return operation()
   }
+  static func read(_ query:[String:Any], _ value:inout CFTypeRef?, interactive:Bool) -> OSStatus {
+    guard let key=item(query) else {return errSecParam}
+    if !interactive && refused.contains(key) {return errSecInteractionNotAllowed}
+    let status:OSStatus
+    if interactive {
+      status=SecItemCopyMatching(query as CFDictionary,&value)
+    } else {
+      status=quiet {
+        var q=query
+        q[kSecUseAuthenticationUI as String]=kSecUseAuthenticationUIFail
+        return SecItemCopyMatching(q as CFDictionary,&value)
+      }
+    }
+    if status == errSecAuthFailed || status == errSecUserCanceled || (interactive && status == errSecInteractionNotAllowed) {
+      refused.insert(key)
+    } else if status == errSecSuccess || status == errSecItemNotFound {
+      refused.remove(key)
+    }
+    return status
+  }
+  static func update(_ query:[String:Any], _ values:[String:Any]) -> OSStatus {
+    quiet { SecItemUpdate(query as CFDictionary,values as CFDictionary) }
+  }
+  static let tip = "To remember this build, choose Always Allow in the macOS prompt for Scarrlett. Allow works once."
 }
 
 enum Credential {
@@ -137,15 +165,18 @@ enum Credential {
     guard status==errSecSuccess,let data=value as? Data else{throw StoreFailure.write}
     return try JSONDecoder().decode(CloudSession.self,from:data)
   }
-  static func save(_ session:CloudSession?)throws {
+  @MainActor static func save(_ session:CloudSession?, background:Bool = false)throws {
     guard let session else {
       let status=SecItemDelete(query as CFDictionary)
       guard [errSecSuccess,errSecItemNotFound].contains(status) else {throw StoreFailure.write}
       return
     }
     let values:[String:Any]=[kSecValueData as String:try JSONEncoder().encode(session),kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-    var status=SecItemUpdate(query as CFDictionary,values as CFDictionary)
-    if status==errSecItemNotFound {status=SecItemAdd(query.merging(values){_,v in v} as CFDictionary,nil)}
+    var status=background ? SavedAccess.update(query,values) : SecItemUpdate(query as CFDictionary,values as CFDictionary)
+    if status==errSecItemNotFound {
+      guard !background else {throw StoreFailure.write}
+      status=SecItemAdd(query.merging(values){_,v in v} as CFDictionary,nil)
+    }
     guard status==errSecSuccess else{throw StoreFailure.write}
   }
 }
@@ -264,6 +295,15 @@ enum Credential {
   var busy=false
   var note=""
   var needsUnlock=false
+  private(set) var pendingSessionSave=false
+  func saveSession() {
+    guard pendingSessionSave,!busy,let session else {return}
+    do {
+      try Credential.save(session)
+      pendingSessionSave=false
+      note="Session saved."
+    } catch {note="Session is still in memory. Try saving again before quitting."}
+  }
   var mergePrompt=false
   var lastSync:Date?
   private let login=LoginWindow()
@@ -345,7 +385,7 @@ enum Credential {
         guard next.library.available else {throw StoreFailure.write}
         do {try Credential.save(fresh)} catch {note="Couldn’t save your session in Keychain.";return}
         player.library.changed=nil;player.detach()
-        generation=UUID();session=fresh;player=next;busy=false;selectSettings(.account);bind()
+        pendingSessionSave=false;generation=UUID();session=fresh;player=next;busy=false;selectSettings(.account);bind()
       } catch is CancellationError {note="Sign-in cancelled."}
       catch StoreFailure.noConfig {note="Google sign-in is awaiting provider setup. Your local library is available."}
       catch StoreFailure.write {note="Couldn’t store the session or open the library on this Mac."}
@@ -371,7 +411,9 @@ enum Credential {
         if auth.expires_at < Date().timeIntervalSince1970+90 {
           let refreshed=try await Cloud.token("refresh_token",["refresh_token":auth.refresh_token])
           guard mark==generation,refreshed.user.id==auth.user.id else{throw StoreFailure.expired}
-          try Credential.save(refreshed);auth=refreshed;session=auth
+          auth=refreshed;session=auth
+          do { try Credential.save(refreshed,background:true);pendingSessionSave=false }
+          catch { pendingSessionSave=true }
         }
         for _ in 0..<500 {
           let sent=Array(db.pending.prefix(100))
@@ -433,7 +475,7 @@ enum Credential {
         try Credential.save(nil)
         generation=UUID();debounce?.cancel();account.changed=nil;player.detach()
         account.defaults.removePersistentDomain(forName:"com.sirrcartierr.scarrlett."+old.user.id.uuidString)
-        session=nil;profileConflict=nil;mergePrompt=false;lastSync=nil
+        pendingSessionSave=false;session=nil;profileConflict=nil;mergePrompt=false;lastSync=nil
         player=guest;busy=false
         do {try FileManager.default.removeItem(at:account.directory)}
         catch {note="Signed out. Local cached files could not be fully removed."}

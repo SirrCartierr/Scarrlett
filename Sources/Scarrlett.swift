@@ -16,7 +16,8 @@ import SwiftUI
           if accounts.needsUnlock && !accounts.showingSettings {
             HStack {
               Label("Guest mode", systemImage: "lock")
-              Button("Unlock saved account…") { accounts.unlockAccount() }
+              Text("Choose Always Allow in Keychain to remember this build.").font(.caption).foregroundStyle(.secondary)
+              Button("Unlock saved account…") { accounts.unlockAccount() }.help(SavedAccess.tip)
             }.padding(6)
           }
         }
@@ -156,7 +157,6 @@ struct Deck: View {
   private var updates:Updates {Updates.shared}
   private var d:Discovery { p.browser }
   @AppStorage("pinMain") private var pinMain=false
-  @State private var watch: VideoOption?
   @State private var resumeSearch=false
   private var covered:Bool {accounts?.showingSettings == true}
   @State private var options = false
@@ -379,14 +379,6 @@ struct Deck: View {
           withAnimation(motion) { focus = false; d.back() }
         }.buttonStyle(.glass).labelStyle(.iconOnly).help("Return to browsing (Esc)")
         Spacer()
-        if p.streaming, let id=p.uri, id.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil {
-          Button("Music video",systemImage:"play.rectangle") {
-            if p.playing || p.connecting { p.control(.toggle) }
-            watch = VideoOption(id:id,title:"Current recording")
-          }.buttonStyle(.glass).controlSize(.large)
-            .disabled(p.soundspace.active)
-            .help(p.soundspace.active ? "Leave Soundspace before watching a video" : "Pause audio and watch this track on YouTube")
-        }
         Menu {
           Picker("View",selection:mood) {
             Label("Artwork",systemImage:"photo").tag(Mood.artwork)
@@ -545,9 +537,6 @@ struct Deck: View {
     }
     .onDisappear { if editor != nil { closeEditor(save:false) } }
     .onExitCommand(perform:back)
-    .sheet(isPresented:Binding(get:{watch != nil},set:{if !$0 {watch=nil}})) {
-      if let watch { WatchSheet(source:watch,p:p) }
-    }
     .sheet(isPresented:Binding(get:{p.addSelection != nil},set:{if !$0{p.addSelection=nil}})){AddToMix(p:p,songs:p.addSelection ?? [])}
     .onChange(of:look){_,new in p.library.edit([.preference("look",new.rawValue)])}
     .onChange(of:lyrics){_,new in p.library.edit([.preference("lyricsVisible",String(new))])}
@@ -620,90 +609,5 @@ private struct PlayerGlass<S:InsettableShape>:ViewModifier {
 extension View {
   func scarrlettGlass(_ radius:CGFloat)->some View {
     modifier(PlayerGlass(shape:RoundedRectangle(cornerRadius:radius,style:.continuous)))
-  }
-}
-
-import WebKit
-
-private struct WatchPage: NSViewRepresentable {
-  let url: URL
-  func makeNSView(context: Context) -> WKWebView {
-    let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
-    config.mediaTypesRequiringUserActionForPlayback = .all
-    let web = WKWebView(frame:.zero,configuration:config)
-    web.navigationDelegate = context.coordinator
-    web.load(URLRequest(url:url))
-    return web
-  }
-  func makeCoordinator() -> Delegate { Delegate() }
-  @MainActor final class Delegate: NSObject, WKNavigationDelegate {
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-      guard action.targetFrame?.isMainFrame != false else { decisionHandler(.allow); return }
-      let url = action.request.url
-      let allowed = ["www.youtube.com","m.youtube.com","youtube.com","consent.youtube.com"]
-      decisionHandler(url?.scheme == "https" && allowed.contains(url?.host ?? "") ? .allow : .cancel)
-    }
-  }
-  func updateNSView(_ web: WKWebView,context: Context) {}
-  static func dismantleNSView(_ web: WKWebView,coordinator: Delegate) {
-    web.pauseAllMediaPlayback(completionHandler:nil)
-    web.stopLoading()
-    web.navigationDelegate = nil
-  }
-}
-
-private struct WatchSheet: View {
-  let source: VideoOption
-  let p: Player
-  @Environment(\.dismiss) private var dismiss
-  @State private var url: URL?
-  @State private var choices: [VideoOption] = []
-  @State private var loading = true
-  @State private var failed = false
-  var body: some View {
-    VStack(spacing:10) {
-      HStack {
-        Label("Music video",systemImage:"play.rectangle").font(.headline)
-        Spacer()
-        if let url {
-          Button("Choose video") { self.url=nil }
-          Link("Open in browser",destination:url)
-        }
-        Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-      }
-      if let url {
-        WatchPage(url:url).id(url).clipShape(.rect(cornerRadius:12))
-      } else {
-        VStack(alignment:.leading,spacing:14) {
-          if loading { ProgressView("Finding the matching video…") }
-          else {
-            Text(failed ? "Video search unavailable" : choices.isEmpty ? "No paired video found" : "Choose a YouTube video")
-              .font(.title2.bold())
-            ForEach(choices) { option in
-              Button(option.title,systemImage:"play.rectangle") { url=option.link(at:0) }
-                .lineLimit(2)
-            }
-          }
-          Button("Watch current recording on YouTube") { url=source.link(at:p.time) }
-          Text("Some recordings only show album art. Closing the video leaves the song paused.").foregroundStyle(.secondary)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).buttonStyle(.glass)
-      }
-    }.padding(16).frame(minWidth:640,idealWidth:960,minHeight:420,idealHeight:640)
-      .task(id:source.id) {
-        defer { loading=false }
-        guard let song=p.info else { return }
-        do {
-          let result=try await MusicAPI.shared.videos(for:source.id,song:song)
-          guard !Task.isCancelled else { return }
-          if let pair=result.paired {
-            choices=[pair]
-            if url == nil { url=pair.link(at:p.time) }
-          } else { choices=result.choices }
-        } catch { failed=true }
-      }
-      .onChange(of:p.playing) { if p.playing { dismiss() } }
-      .onChange(of:p.uri) { dismiss() }
   }
 }

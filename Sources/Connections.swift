@@ -37,7 +37,7 @@ import Security
       entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
       code = SecItemAdd(entry as CFDictionary,nil)
     } else {
-      code = SecItemUpdate(query as CFDictionary,values as CFDictionary)
+      code = SavedAccess.update(query,values)
     }
     guard code == errSecSuccess else { note="Keychain could not save the connections."; return false }
     record = next
@@ -167,7 +167,7 @@ struct ConnectionsView: View {
       case .listens:
         if hub.pair.locked {
           Button("Unlock Spotify and ListenBrainz…") { hub.unlockPair(p) }
-          Text("One Keychain request restores your saved connections.").font(.callout)
+          Text(SavedAccess.tip).font(.callout)
         } else {
         if hub.pair.enabled {
           Label("Shared unlock",systemImage:"lock.open")

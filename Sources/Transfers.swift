@@ -277,7 +277,7 @@ struct TransferList: Identifiable, Sendable {
       return
     }
     let data = [kSecValueData as String: try JSONEncoder().encode(g)]
-    var status = SecItemUpdate(query as CFDictionary, data as CFDictionary)
+    var status = SavedAccess.update(query,data)
     if status == errSecItemNotFound {
       var q = query.merging(data) { $1 }
       q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
