@@ -1117,6 +1117,11 @@ struct LikedTrack: Codable, Identifiable {
   var image: String? = nil
   var albumID:String? = nil
   var artistID:String? = nil
+  struct Credit:Codable,Sendable,Identifiable {
+    let id:String
+    let name:String
+  }
+  var artists:[Credit]? = nil
   var occurrence:UUID?=nil
   var id:String {source=="YouTube Music" ? (uri ?? song.key):song.key}
 }

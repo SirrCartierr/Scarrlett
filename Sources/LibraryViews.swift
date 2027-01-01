@@ -268,6 +268,7 @@ struct Rail:View {
   let p:Player
   let shelf:Shelf
   var canHide=false
+  var loadingAlbums=false
   var rows:Bool { shelf.title == "Quick Picks" || shelf.title == "Trending Now" }
   var body:some View {
     VStack(alignment:.leading,spacing:10) {
@@ -283,7 +284,7 @@ struct Rail:View {
             HStack(spacing:5) { Text("See All"); Image(systemName:"chevron.right").font(.caption.bold()) }
               .font(.callout.weight(.semibold)).padding(.horizontal,10).padding(.vertical,5)
               .background(.white.opacity(0.09),in:.capsule)
-          }.buttonStyle(.plain)
+          }.buttonStyle(.plain).disabled(loadingAlbums)
         }
       }
       .frame(height:shelf.title=="Made for You" ? 30:nil)
@@ -417,7 +418,7 @@ private struct ArtistOverview:View {
         }
         ForEach([Kind.album,.playlist,.artist],id:\.self) { kind in
           if let section=page.sections.first(where:{$0.cards.first?.kind == kind}) {
-            Rail(p:p,shelf:section)
+            Rail(p:p,shelf:section,loadingAlbums:kind == .album && page.fetching)
           }
         }
       }.padding(.vertical,6)

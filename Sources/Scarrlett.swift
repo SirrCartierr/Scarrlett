@@ -347,7 +347,13 @@ struct Deck: View {
                 Sleeve(p:p).frame(width:thumb,height:thumb).clipShape(.rect(cornerRadius:12))
                 VStack(alignment:.leading,spacing:4) {
                   Text(song.title).font(.title2.bold())
-                  Text(song.artist).font(.body)
+                  HStack(spacing:5) {
+                    PlaybackCredit(p:p,song:song)
+                    if !song.album.isEmpty {
+                      Text("•")
+                      PlaybackCredit(p:p,song:song,album:true)
+                    }
+                  }.font(.body)
                 }.lineLimit(1)
               }
             }

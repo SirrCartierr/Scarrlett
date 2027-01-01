@@ -15,6 +15,25 @@ import SwiftUI
     precondition(lead.cues[0].stop==1.85 && lead.cues[1].fraction(2.25)==0.5)
     precondition(p.lineIndex(at:3)==1 && p.lineIndex(at:1.1)==nil)
     print("PASS vocal onset, explicit end, incomplete tail and reverse seek")
+    let live=SongInfo(title:"Example (Live Performances) | Vevo",artist:"One & Two",album:"",duration:669)
+    precondition(live.bareTitle=="Example (Live Performances)" && live.edition.contains("live"))
+    var alternate=live
+    alternate.title="Example (Live)"
+    precondition(live.searches.contains(where:{$0.0==alternate.title && $0.1=="One"}))
+    precondition(live.recordingScore(alternate) != nil)
+    alternate.title="Example"
+    precondition(live.recordingScore(alternate)==nil)
+    print("PASS live title variants and studio version rejection")
+    for fallback in [false,true] {
+      let restricted=LyricDepot(directory:root) { provider,_,_ in
+        if provider=="music" {return .init(status:"Access restricted")}
+        return fallback ? .init(plain:"Synthetic fixture",credit:"LRCLIB") : .init()
+      }
+      var final=LyricSheet()
+      for await result in await restricted.listen(live,id:"TestVideo55",unison:false) {final=result.best}
+      precondition(fallback ? final.credit=="LRCLIB" : final.status==LyricSheet.missing)
+    }
+    print("PASS provider refusal with fallback and no matching live version")
     let b=p.styles
     let id="Fixture0001"
     let song=SongInfo(title:"Synthetic",artist:"Fixture",album:"Test",duration:30)

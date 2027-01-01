@@ -313,6 +313,10 @@ struct Karaoke:View {
         Text("Look up this recording with the enabled services in Settings → Lyrics.").foregroundStyle(.secondary)
         Button("Enable online lyrics") { p.online=true }.buttonStyle(.glassProminent)
       } else if p.streaming && p.sheet.status != LyricSheet.loading {
+        if p.sheet.status == LyricSheet.missing {
+          Text("No matching lyrics for this recording. Try Find lyrics with a shorter title or import a timed file.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }
         Button("Try again",action:p.search).buttonStyle(.glass).disabled(p.findingLyrics)
       }
       if p.source != "Preview" { Button("Import LRC or TTML…",action:p.importLyrics).buttonStyle(.glass) }

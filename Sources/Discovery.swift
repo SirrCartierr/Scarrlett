@@ -105,6 +105,19 @@ enum Detail {
       popular=[]
     }
   }
+  private func expandAlbums(_ profile:MusicCard, token:UUID) async {
+    do {
+      let albums = try await MusicAPI.shared.albums(for:profile.id)
+      guard !albums.isEmpty, request == token, !Task.isCancelled else { return }
+      if let i = sections.firstIndex(where: { $0.cards.first?.kind == .album }) {
+        sections[i] = Shelf(Kind.album.rawValue, albums + sections[i].cards)
+      } else {
+        sections.append(Shelf(Kind.album.rawValue,albums))
+      }
+    } catch {
+      if request == token && !Task.isCancelled { problem = true }
+    }
+  }
   var fetching = true
   var problem = false
   init(_ detail:Detail) { self.detail = detail }
@@ -126,6 +139,7 @@ enum Detail {
           let list = results.only(type)
           return list.isEmpty ? nil : Shelf(type.rawValue,list)
         }
+        if card.kind == .artist { await expandAlbums(card,token:token) }
       } catch { problem = true }
     case .category(let q):
       if let curated = try? await MusicAPI.shared.category(q), !curated.isEmpty {
@@ -141,6 +155,7 @@ enum Detail {
       guard !Task.isCancelled else {return}
       fetching=false
       await enrich(sections.first(where:{$0.cards.first?.kind == .song})?.cards.first,query:q)
+      if artistFirst, let artist, request == token { await expandAlbums(artist,token:token) }
     }
   }
   private func search(_ q:String, types:[Kind]) async {
@@ -254,6 +269,16 @@ enum Detail {
     now = false
     if !visited.contains(value) { visited.insert(value) }
     tab = value
+  }
+  func openCredit(_ kind:Kind, title:String, id:String?, track:LikedTrack?) {
+    if let id, id.hasPrefix(kind == .artist ? "UC":"MPRE") {
+      let artist = kind == .artist
+      push(.collection(.init(id:id,kind:kind,title:title,
+        subtitle:artist ? "Artist":track?.song.artist ?? "",image:artist ? nil:track?.image)))
+    } else {
+      push(.search(title))
+      path.last?.selectedKind=kind
+    }
   }
   func push(_ detail: Detail) {
     showingSuggestions = false

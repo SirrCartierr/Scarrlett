@@ -324,6 +324,34 @@ struct Aura: View {
   }
 }
 
+struct PlaybackCredit:View {
+  let p:Player
+  let song:SongInfo
+  var album=false
+  private var track:LikedTrack? { p.current?.uri == p.uri && p.current?.song == song ? p.current:nil }
+  private func link(_ text:String,_ id:String?) -> some View {
+    Button {
+      p.browser.openCredit(album ? .album:.artist,title:text,id:id,track:track)
+    } label: {
+      Text(text).lineLimit(1).contentShape(Rectangle())
+    }.buttonStyle(.plain).help((album ? "Go to Album · ":"Go to Artist · ")+text)
+  }
+  var body:some View {
+    if album {
+      link(song.album,track?.albumID)
+    } else if let credits=track?.artists, !credits.isEmpty {
+      HStack(spacing:3) {
+        ForEach(credits) { credit in
+          if credit.id != credits.first?.id { Text("&") }
+          link(credit.name,credit.id)
+        }
+      }
+    } else {
+      link(song.artist,track?.artistID)
+    }
+  }
+}
+
 struct Album: View {
   let p: Player
   let side: CGFloat
@@ -354,10 +382,11 @@ struct Album: View {
       }
       VStack(alignment: look == .material ? .center : .leading, spacing: 4) {
         Text(p.info?.title ?? "").font(.system(size: 24, weight: .bold)).lineLimit(1)
-        Text(p.info?.artist ?? "").font(.system(size: 16, weight: .medium)).opacity(0.72).lineLimit(
-          1)
-        if let album = p.info?.album, !album.isEmpty {
-          Text(album).font(.system(size:13,weight:.medium)).opacity(0.60).lineLimit(1)
+        if let song=p.info {
+          PlaybackCredit(p:p,song:song).font(.system(size:16,weight:.medium)).opacity(0.72)
+          if !song.album.isEmpty {
+            PlaybackCredit(p:p,song:song,album:true).font(.system(size:13,weight:.medium)).opacity(0.60)
+          }
         }
       }.id(p.uri ?? p.info?.key).transition(.opacity).frame(maxWidth: .infinity, alignment: look == .material ? .center : .leading)
     }.frame(width: side).animation(reduce ? nil:.easeOut(duration:0.25),value:p.uri)

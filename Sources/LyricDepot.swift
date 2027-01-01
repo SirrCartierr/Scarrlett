@@ -285,7 +285,10 @@ actor LyricDepot {
         }
         guard !Task.isCancelled, active[key]?.generation == generation,let flight = active.removeValue(forKey:key) else { return }
         if result.sheets.isEmpty {
-          result.failure = instrumental ? "Instrumental" : transient ? LyricSheet.temporary : restricted ? "Access restricted" : LyricSheet.missing
+          // A refusal from one provider does not describe the entire recording.
+          let allRestricted = !sources.isEmpty && sources.allSatisfy { result.reports[$0] == "Access restricted" }
+          result.failure = instrumental ? "Instrumental" : transient ? LyricSheet.temporary :
+            allRestricted ? "Enabled lyrics services denied access" : LyricSheet.missing
         }
         result.refreshing=false
         // A failed refresh must never extend a stale disk entry or suppress a retry.

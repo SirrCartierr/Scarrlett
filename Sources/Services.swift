@@ -117,7 +117,35 @@ enum MusicRows {
       guard let id = browse(link), id.hasPrefix("UC"), let name = link["text"] as? String, !name.isEmpty else { return nil }
       return MusicCard(id:id,kind:.artist,title:name,subtitle:"Artist",image:nil)
     }.unique
+    if !song.credits.isEmpty {
+      song.track?.artists = song.credits.map { .init(id:$0.id,name:$0.title) }
+    }
     return song
+  }
+
+  static func shelves(_ root:Obj) -> [Obj] {
+    let tabs = at(root,"contents","singleColumnBrowseResultsRenderer","tabs") as? [Obj]
+    return at(tabs?.first,"tabRenderer","content","sectionListRenderer","contents") as? [Obj] ?? []
+  }
+  static func albumFeed(_ root:Obj) -> Feed? {
+    for shelf in shelves(root) {
+      let header = at(shelf,"musicCarouselShelfRenderer","header","musicCarouselShelfBasicHeaderRenderer") as? Obj
+      // Albums and Singles can share the same browse ID but have different params.
+      guard label(header?["title"]).lowercased() == "albums" else { continue }
+      let link = at(runs(header?["title"]).first,"navigationEndpoint","browseEndpoint")
+        ?? at(header,"moreContentButton","buttonRenderer","navigationEndpoint","browseEndpoint")
+      guard let id = at(link,"browseId") as? String, !id.isEmpty else { continue }
+      return .discography(id,at(link,"params") as? String)
+    }
+    return nil
+  }
+  static func gridPage(_ root:Obj) -> ([MusicCard],String?) {
+    let grid = at(root,"continuationContents","gridContinuation") as? Obj
+      ?? shelves(root).compactMap { $0["gridRenderer"] as? Obj }.first
+    let next = (grid?["continuations"] as? [Obj])?.first
+    let token = at(next,"nextContinuationData","continuation") as? String
+    let rows = grid.map { parse(["contents":$0]) } ?? parse(root)
+    return (rows.only(.album),token)
   }
 
   static func parse(_ root: Obj, parent: MusicCard? = nil, category: (String,String)->Void = { _,_ in }) -> [MusicCard] {
@@ -158,6 +186,7 @@ enum MusicRows {
 }
 
 enum Feed: Hashable, Sendable {
+  case discography(String,String?)
   case home, explore, category(String), chart(String), search(String,Kind), collection(String), radio(String)
 }
 actor MusicAPI {
@@ -171,10 +200,18 @@ actor MusicAPI {
     guard let params = categories[aliases[key] ?? key] else { return [] }
     return try await get(.category(params))
   }
-  private var cache = [Feed:(Date,[MusicCard])]()
+  private struct ResultPage:Sendable {
+    let cards:[MusicCard]
+    var albums:Feed?
+  }
+  private var cache = [Feed:(Date,ResultPage)]()
+  func albums(for artistID:String) async throws -> [MusicCard] {
+    guard let feed = cache[.collection(artistID)]?.1.albums else { return [] }
+    return try await get(feed)
+  }
   private struct Request {
     let token=UUID()
-    let task:Task<[MusicCard],Error>
+    let task:Task<ResultPage,Error>
     var readers=Set<UUID>()
   }
   private var pending = [Feed:Request]()
@@ -184,7 +221,7 @@ actor MusicAPI {
   }
   func get(_ feed:Feed, parent:MusicCard? = nil) async throws -> [MusicCard] {
     try Task.checkCancellation()
-    if let (date,items) = cache[feed], Date().timeIntervalSince(date) < 600 { return items }
+    if let (date,items) = cache[feed], Date().timeIntervalSince(date) < 600 { return items.cards }
     let reader=UUID()
     if pending[feed] == nil {
       pending[feed]=Request(task:Task {try await load(feed,parent:parent)})
@@ -197,13 +234,13 @@ actor MusicAPI {
     } onCancel: {Task {await self.release(feed,reader)}}
     try Task.checkCancellation()
     guard pending[feed]?.token == flight.token else {throw CancellationError()}
-    if !items.isEmpty {
+    if !items.cards.isEmpty {
       if cache.count >= 24, let oldest = cache.min(by:{ $0.value.0 < $1.value.0 })?.key { cache[oldest] = nil }
       cache[feed] = (Date(),items)
     }
-    return items
+    return items.cards
   }
-  private func load(_ feed:Feed, parent:MusicCard?) async throws -> [MusicCard] {
+  private func load(_ feed:Feed, parent:MusicCard?) async throws -> ResultPage {
     var method = "browse"
     var body: [String:Any] = [:]
     switch feed {
@@ -212,6 +249,9 @@ actor MusicAPI {
     case .category(let params): body = ["browseId":"FEmusic_moods_and_genres_category","params":params]
     case .chart(let region):
       body = ["browseId":"FEmusic_charts","params":"sgYPRkVtdXNpY19leHBsb3Jl","formData":["selectedValues":[region]]]
+    case .discography(let id,let params):
+      body["browseId"] = id
+      body["params"] = params
     case .collection(let id): body["browseId"] = id
     case .radio(let id):
       method = "next"
@@ -220,6 +260,28 @@ actor MusicAPI {
       method = "search"
       body = ["query":query,"params":type.filter]
     }
+    let root = try await response(method,body)
+    if case .discography = feed {
+      var (cards,next) = MusicRows.gridPage(root)
+      var seen = Set<String>()
+      while let token = next, !token.isEmpty, seen.insert(token).inserted {
+        try Task.checkCancellation()
+        let page = try await response("browse",["continuation":token])
+        let (more,following) = MusicRows.gridPage(page)
+        guard !more.isEmpty else { break }
+        cards += more
+        next = following
+      }
+      guard !cards.isEmpty else { throw URLError(.cannotParseResponse) }
+      return ResultPage(cards:cards.unique)
+    }
+    let rows = MusicRows.parse(root,parent:parent) { title,params in
+      categories[title.lowercased()] = params
+    }
+    return ResultPage(cards:rows,albums:MusicRows.albumFeed(root))
+  }
+  private func response(_ method:String,_ fields:[String:Any]) async throws -> MusicRows.Obj {
+    var body = fields
     body["context"] = ["client":["clientName":"WEB_REMIX","clientVersion":"1.20261210.01.00","hl":"en","gl":"MY"]]
     var request = URLRequest(url:URL(string:"https://music.youtube.com/youtubei/v1/\(method)?prettyPrint=false")!,timeoutInterval:15)
     request.httpMethod = "POST"
@@ -231,9 +293,7 @@ actor MusicAPI {
     if let token = MusicRows.at(root,"responseContext","visitorData") as? String {
       await MusicStreams.shared.remember(token)
     }
-    return MusicRows.parse(root,parent:parent) { title,params in
-      categories[title.lowercased()] = params
-    }
+    return root
   }
 }
 

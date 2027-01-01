@@ -94,16 +94,21 @@ struct PublishedVersion: Decodable {
   #endif
   @ObservationIgnored private var timer:Task<Void,Never>?
   func start(_ accounts:Accounts) {
-    guard timer==nil else{return}
+    guard timer==nil, !enabled else{return}
     #if canImport(Sparkle)
     if let key=Bundle.main.infoDictionary?["SUPublicEDKey"] as? String,!key.isEmpty,
        let url=Bundle.main.infoDictionary?["SUFeedURL"] as? String,url.hasPrefix("https://") {
       delegate.accounts=accounts;delegate.manager=self
       let controller=SPUStandardUpdaterController(startingUpdater:false,updaterDelegate:nil,userDriverDelegate:delegate)
       signed=controller
+      // Respect the previous GitHub reminder preference on the first Sparkle launch.
+      if UserDefaults.standard.object(forKey:"SUEnableAutomaticChecks") == nil {
+        UserDefaults.standard.set(automatic,forKey:"SUEnableAutomaticChecks")
+      }
       controller.startUpdater()
       automatic=controller.updater.automaticallyChecksForUpdates
       unattended=controller.updater.automaticallyDownloadsUpdates
+      return
     }
     #endif
     timer=Task { [weak self] in

@@ -62,9 +62,7 @@ Sign out after the library has synced. Signing out removes this account’s loca
 
 ### Getting updates
 
-Install preview 5 manually if you’re on 1.1.8 or previews 1–3. Version 1.1.8 has no checker and the earlier previews only look for stable releases.
-
-Scarrlett 1.3.0 checks GitHub daily for stable releases. Use **More → Updates** to manage checks or **Scarrlett → Check for Updates…** at any time. A gold dot on More points to the release. Download the ZIP and install it manually, or choose **Remind Me Tomorrow**. Notices appear after publication and the next successful check while the app is open.
+Install the official 1.5.2 ZIP once if you have 1.5.1 or earlier. Open **Scarrlett → Check for Updates…** to review a newer release and let Sparkle install it. Under **Settings → General → Check for updates**, choose automatic checks and optionally download and install on quit. Save work before restarting. A local source build without Sparkle still opens the release page.
 
 ## Queue and playback
 

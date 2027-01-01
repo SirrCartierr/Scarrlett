@@ -148,7 +148,9 @@ extension SongInfo {
     return tags
   }
   var bareTitle: String {
-    let clean = title.replacing(/(?i)(?:\s+|\s*[(\[])(?:feat\.? |ft\.? |featuring ).*$/, with: "")
+    let clean = title
+      .replacing(/(?i)\s*\|\s*vevo\b.*$/,with:"")
+      .replacing(/(?i)(?:\s+|\s*[(\[])(?:feat\.? |ft\.? |featuring ).*$/, with: "")
       .replacing(
         /(?i)\s*(?:[-–—]|\(|\[)\s*(?:\d{4} )?(?:remaster(?:ed)?|deluxe edition|explicit version|album version|official audio|official (?:music )?video|lyrics? video)\b.*$/,
         with: ""

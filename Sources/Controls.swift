@@ -359,8 +359,8 @@ struct TrackActions: View {
   @Environment(\.accessibilityReduceMotion) var reduced
   var body: some View {
     HStack(spacing: 10) {
-      Button(action:open) {
-        HStack(spacing: 10) {
+      HStack(spacing:10) {
+        Button(action:open) {
           Sleeve(p: p).frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 8))
             .overlay {
               if hover {
@@ -374,17 +374,21 @@ struct TrackActions: View {
                 Sleeve(p:p).matchedGeometryEffect(id:"cover",in:art).frame(width:52,height:52).clipShape(.rect(cornerRadius:8))
               }
             }
-          VStack(alignment: .leading, spacing: 3) {
-            Text(song.title).font(.system(size: 14, weight: .semibold))
-            Text(
-              compact
-                ? song.artist
-                : [song.artist, song.album].filter { !$0.isEmpty }.joined(separator: " • ")
-            )
-            .foregroundStyle(.secondary).font(.system(size: 12))
-          }.lineLimit(1).frame(minWidth: 48, maxWidth: .infinity, alignment: .leading)
-        }.contentShape(Rectangle())
-      }.help("Show Now Playing").accessibilityLabel("Show Now Playing, " + song.title + " by " + song.artist)
+        }.buttonStyle(.plain).help("Show Now Playing").accessibilityLabel("Show Now Playing, " + song.title)
+        VStack(alignment:.leading,spacing:3) {
+          Button(action:open) {
+            Text(song.title).font(.system(size:14,weight:.semibold))
+              .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+          }.buttonStyle(.plain).help("Show Now Playing")
+          HStack(spacing:4) {
+            PlaybackCredit(p:p,song:song)
+            if !compact && !song.album.isEmpty {
+              Text("•")
+              PlaybackCredit(p:p,song:song,album:true)
+            }
+          }.foregroundStyle(.secondary).font(.system(size:12))
+        }.lineLimit(1).frame(minWidth:48,maxWidth:.infinity,alignment:.leading)
+      }
         .background(.white.opacity(hover ? 0.07:0),in:.rect(cornerRadius:10))
         .onHover { over in
           if over && !hover { NSCursor.pointingHand.push() }

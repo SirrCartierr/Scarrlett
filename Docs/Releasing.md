@@ -14,11 +14,17 @@ Increase `ScarrlettPreviewNumber` in `package.sh` for each preview of the same m
 
 ## Signed distribution
 
+For the free release channel run `bash Scripts/release.sh --adhoc`. Use the same Keychain account `com.sirrcartierr.scarrlett` for every version. The public value must match Scripts/SparklePublicKey.txt. Never commit or share the private key. Keep a secure offline backup. A lost key may require users to reinstall manually.
+
+Keep the generated appcast.xml and ZIP byte-for-byte unchanged. Release notes are embedded. Upload the ZIP, checksum and appcast.xml together before marking a GitHub release Latest. Download the latest appcast.xml and ZIP and run `swift Tests/VerifyUpdate.swift /Applications/Scarrlett.app appcast.xml Scarrlett-VERSION.zip` on the matching installation. Verify the feed itself with the pinned sign_update tool and the same account. Never use package.sh for the update channel.
+
+### Developer ID channel
+
 The distribution script pins [Sparkle 2.11.0](https://sparkle-project.org/documentation/) and checks its archive digest. Use `bash Scripts/release.sh --check` for the compile and link check. This produces no installable release. The normal local package has no Sparkle dependency.
 
 1. On a trusted release Mac, prepare a Developer ID Application identity, an Apple notarytool Keychain profile and a persistent Sparkle EdDSA key. Use the pinned Sparkle generate_keys utility for the first setup, back up the private key securely and retain it across updates. Only the public key goes in the app.
 2. Set `DEVELOPER_ID` and `NOTARY_PROFILE` to the identity and profile names. Run `bash Scripts/release.sh`. The script signs the embedded helpers, framework and app with the hardened runtime, submits for notarisation, staples and validates, then creates the final ZIP and signed feed. No credentials belong in the repository. The full signing path needs a real identity and a rehearsal.
-3. Review the ZIP, signed text notes and appcast in the printed public directory. Confirm the bundle ID, build, minimum OS, signature and HTTPS asset URLs. Check the extracted app with codesign and Gatekeeper on a clean Mac. Test upgrade from a prior signed build on an isolated feed. Check dismissal, failed downloads, offline retry, playback, library migration and paused recovery. Do not publish on a failed rehearsal.
+3. Review the ZIP, embedded notes and appcast in the printed public directory. Confirm the bundle ID, build, minimum OS, signature and HTTPS asset URLs. Check the extracted app with codesign and Gatekeeper on a clean Mac. Test upgrade from a prior signed build on an isolated feed. Check dismissal, failed downloads, offline retry, playback, library migration and paused recovery. Do not publish on a failed rehearsal.
 4. Upload the signed files together to a draft release tagged `vVERSION`, with `Scarrlett-VERSION.zip` and `appcast.xml`. Publish as Latest only after the checks pass. The feed URL is `https://github.com/SirrCartierr/Scarrlett/releases/latest/download/appcast.xml`. Verify the downloaded bytes, redirects and update check on a previous installation. Keep earlier signed builds available. Use a higher build number for a corrective release.
 
 The 1.2.0 preview has no active signed installation feed. The signed and notarised process, including real replacement of an installed app, is unverified.

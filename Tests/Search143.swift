@@ -32,6 +32,18 @@ import SwiftUI
     print("PASS offset, drift and conflicting timestamps")
     let duet = MusicRows.row(row, parent: nil)!
     precondition(duet.credits.map(\.id) == ["UC1", "UC2"])
+    precondition(duet.track?.artists?.map(\.id)==["UC1","UC2"])
+    for (kind,id) in [(Kind.artist,"UC2"),(.album,"MPREedition")] {
+      d.now=true
+      d.openCredit(kind,title:"Test",id:id,track:duet.track)
+      guard case .collection(let target)=d.path.last?.detail else { fatalError() }
+      precondition(!d.now && target.kind==kind && target.id==id)
+      d.back()
+      d.openCredit(kind,title:"Test",id:nil,track:nil)
+      precondition(d.path.last?.selectedKind==kind)
+      d.back()
+    }
+    print("PASS separate artist and album routing and missing-ID searches")
     d.suggestions=[duet]
     precondition(d.suggestedArtists.map(\.id)==["UC1","UC2"])
     d.suggestions=[]

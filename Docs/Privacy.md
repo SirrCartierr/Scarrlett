@@ -29,7 +29,7 @@ Remove individual items from your library and sync the changes. The server retai
 
 ## Update checks
 
-With automatic checks enabled the app contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **More → Updates**. Opening a release link uses your browser.
+With automatic checks enabled the app contacts GitHub for release information. GitHub receives ordinary connection information such as the IP address and app version. No library or sign-in information is sent to the updater. Turn off automatic checks in **Settings → General → Check for updates**. Opening a release link uses your browser.
 
 ## Optional connections in 1.4.0
 

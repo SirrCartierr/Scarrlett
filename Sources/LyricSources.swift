@@ -12,8 +12,12 @@ extension SongInfo {
       .flatMap{$0.replacing(/(?i)\s+(?:&|x|and|with|feat\.?|ft\.?|featuring)\s+/,with:",").components(separatedBy:",")}
       .map(Self.normalized).filter{!$0.isEmpty})
   }
+  // Normalize only generic performance labels. Keep venue and edition details.
+  var liveLookupTitle:String {
+    bareTitle.replacing(/(?i)\s*(?:[-–—]|[(\[])\s*live performances?\s*[)\]]?$/,with:" (Live)")
+  }
   var titleKey:String {
-    Self.normalized(bareTitle.replacing(/(?i)\b(?:pt|part)\.?\s*(?=\d+\b)/,with:"part"))
+    Self.normalized(liveLookupTitle.replacing(/(?i)\b(?:pt|part)\.?\s*(?=\d+\b)/,with:"part"))
   }
   var albumKey:String {
     Self.normalized(album.replacing(/(?i)\s*[\(\[\-–—]\s*(?:deluxe|expanded|special edition|single|remastered)\b.*$/,with:""))
@@ -23,6 +27,7 @@ extension SongInfo {
     var terms=[(bareTitle,lead)]
     let main=primaryArtist
     if lead != main { terms.append((bareTitle,main)) }
+    if liveLookupTitle != bareTitle { terms.append((liveLookupTitle,main)) }
     if bareTitle.contains(/(?i)\b(?:pt|part)\.?\s*\d+/) {
       for replacement in ["Pt. ","Pt ","Part "] {
         let alt=bareTitle.replacing(/(?i)\b(?:pt|part)\.?\s*(?=\d+)/,with:replacement)

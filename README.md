@@ -2,11 +2,18 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.5.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.1/Scarrlett-1.5.1.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.1.md)
+**[Download Scarrlett 1.5.2](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.2/Scarrlett-1.5.2.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.2.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
+
+## What’s new in 1.5.2 · build 55
+
+- Install this version manually once. Future signed releases can download and install in Scarrlett. Choose Scarrlett → Check for Updates… or enable installation on quit in Settings.
+- Artist profiles and exact artist searches load the full Albums list, including separate deluxe editions when available.
+- Open credited artists and albums from Now Playing and the play bar. Missing links open a focused search.
+- Lyrics match more live performance titles. One service denying access no longer labels a missing recording as restricted.
 
 ## What’s new in 1.5.1 · build 54
 
@@ -98,7 +105,7 @@ Scarrlett buffers more of the current song and retries a silent AAC stream near 
 - **Your playlists.** Choose **New Playlist** in Library or **Add to Playlist** beside a liked streaming track. Reorder songs, include repeats and pick a cover. **More → Playlists** jumps straight to your lists.
 - **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
 - **Optional accounts.** Google sign-in and sync were confirmed on one Mac with build 25. Access is still in testing. Open **More → Profile & Settings → Account & Sync → Continue with Google**. Choose **Merge my saves** to copy guest likes and playlists. Keep a JSON backup while recovery on a second physical Mac is being verified. Public playback and local playlists work without an account.
-- **Update reminders.** A gold dot on **More** announces stable updates. Installation is manual.
+- **Updates.** Official builds from 1.5.2 include Sparkle. Manage automatic checks and installation on quit in Settings → General.
 
 [What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
 
