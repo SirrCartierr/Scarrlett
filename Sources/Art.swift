@@ -254,7 +254,9 @@ struct Aura: View {
       ZStack {
         Color(rgb:0x050304)
         if !flat && art == nil {
-          CrimsonSilk(moving:wavesMoving,interval:p.lyricInterval)
+          CrimsonSilk(moving:wavesMoving,interval:max(1.0/30,p.lyricInterval ?? 0))
+            .frame(width:w/2,height:h/2).drawingGroup(opaque:true)
+            .scaleEffect(2).frame(width:w,height:h)
             .saturation(p.info == nil || p.accent==0xf07b70 ? 1:0.12)
             .colorMultiply(p.info == nil ? .white:Color(rgb:p.accent))
             .mask { if p.info == nil { Color.white } else { waveEdges } }

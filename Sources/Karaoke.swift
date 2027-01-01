@@ -102,7 +102,7 @@ private struct LyricTarget:Equatable {
   @ObservationIgnored var offset:CGFloat=0
   @ObservationIgnored private var pending:Task<Void,Never>?
   func cancel() { pending?.cancel();pending=nil }
-  func move(to y:CGFloat,style:LyricStyle,duration:Double,high:Bool=false) {
+  func move(to y:CGFloat,style:LyricStyle,duration:Double) {
     cancel()
     let from=offset
     // Coalesce simultaneous follow, layout and cue changes. Writing the
@@ -110,20 +110,14 @@ private struct LyricTarget:Equatable {
     pending=Task { [weak self] in
       guard !Task.isCancelled else { return }
       guard duration>0,abs(from-y)>0.5 else { self?.position.scrollTo(y:y.rounded());return }
-      let spring=Spring(duration:duration,bounce:style.bounce)
-      let start=ProcessInfo.processInfo.systemUptime
-      while !Task.isCancelled {
-        let t=ProcessInfo.processInfo.systemUptime-start
-        guard t<duration else { self?.position.scrollTo(y:y.rounded());return }
-        let x=t/duration
-        let amount:Double = switch style.easing {
-        case "Soft": x*x*(3-2*x)
-        case "Precise": 1-pow(1-x,3)
-        default: spring.value(fromValue:0.0,toValue:1.0,initialVelocity:0.0,time:t)
-        }
-        self?.position.scrollTo(y:from+(y-from)*amount)
-        try? await Task.sleep(for:.milliseconds(high ? 7:16))
+      // Let SwiftUI interpolate the scroll on display frames. An input gesture
+      // takes over without competing with a timer writing new offsets.
+      let curve: Animation = switch style.easing {
+      case "Soft": .easeInOut(duration:duration)
+      case "Precise": .easeOut(duration:duration)
+      default: .spring(duration:duration,bounce:style.bounce)
       }
+      withAnimation(curve) { self?.position.scrollTo(y:y.rounded()) }
     }
   }
 }
@@ -296,7 +290,7 @@ struct Karaoke:View {
     let gap=i+1 < verses.count ? verses[i+1].line.time-verses[i].line.time:2
     let travel=min(style.travelTime(gap),(owner ?? p).styles.options.quick ? 0.12:2)
     let duration=wrappedRow ? min(0.18,travel) : travel
-    follower.move(to:target.y,style:style,duration:animated && effects ? duration:0,high:p.lyricInterval==nil)
+    follower.move(to:target.y,style:style,duration:animated && effects ? duration:0)
   }
 
   var empty:some View {

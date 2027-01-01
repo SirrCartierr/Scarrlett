@@ -1,7 +1,78 @@
 import SwiftUI
+import Security
+
+// A per-library Keychain item. Never reuse credentials across guest and cloud profiles.
+@MainActor @Observable final class ConnectionPair {
+  struct Record: Codable {
+    var spotify: Grant?
+    var brainz: ListenAccount?
+  }
+  private var query: [String:Any] = [:]
+  private(set) var record: Record?
+  private(set) var locked = false
+  var note = ""
+  var enabled: Bool { locked || record != nil }
+
+  func load(owner: String, interactive: Bool = false) {
+    query = [kSecClass as String:kSecClassGenericPassword,
+             kSecAttrService as String:"com.sirrcartierr.scarrlett.connections.v1",
+             kSecAttrAccount as String:owner]
+    var read = query
+    read[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    let status = SavedAccess.read(read,&result,interactive:interactive)
+    record = (result as? Data).flatMap { try? JSONDecoder().decode(Record.self,from:$0) }
+    locked = status != errSecItemNotFound && record == nil
+    note = locked && interactive ? "Connections remain locked. Try again when ready." : ""
+  }
+
+  func write(_ next: Record, creating: Bool = false) -> Bool {
+    guard !locked, !query.isEmpty, creating == (record == nil),
+          let data = try? JSONEncoder().encode(next) else { return false }
+    let values = [kSecValueData as String:data]
+    let code: OSStatus
+    if creating {
+      var entry = query
+      entry[kSecValueData as String] = data
+      entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      code = SecItemAdd(entry as CFDictionary,nil)
+    } else {
+      code = SecItemUpdate(query as CFDictionary,values as CFDictionary)
+    }
+    guard code == errSecSuccess else { note="Keychain could not save the connections."; return false }
+    record = next
+    return true
+  }
+}
+
 
 @MainActor @Observable final class ConnectionHub {
   let spotify = PlaylistBridge(), brainz = ListeningService(), remote = RemoteControls()
+  let pair = ConnectionPair()
+  func unlockPair(_ player: Player) {
+    pair.load(owner:player.library.owner?.uuidString ?? "guest",interactive:true)
+    if let record = pair.record {
+      spotify.grant = record.spotify
+      brainz.restorePair(record.brainz)
+    }
+  }
+  func combine(_ player: Player) {
+    guard !spotify.busy, !brainz.busy, !pair.enabled,
+          let grant = spotify.grant, let account = brainz.account,
+          pair.write(.init(spotify:grant,brainz:account),creating:true) else { return }
+    pair.load(owner:player.library.owner?.uuidString ?? "guest")
+    guard let saved = pair.record,
+          saved.spotify?.refresh == grant.refresh, saved.spotify?.access == grant.access,
+          saved.brainz?.token == account.token, saved.brainz?.server == account.server,
+          saved.brainz?.name == account.name else {
+      pair.note="Could not verify the shared entry. Original entries were retained."
+      return
+    }
+    let a = SecItemDelete(spotify.query as CFDictionary)
+    let b = SecItemDelete(brainz.query as CFDictionary)
+    pair.note = [a,b].allSatisfy { $0 == errSecSuccess || $0 == errSecItemNotFound }
+      ? "Shared unlock enabled." : "Shared unlock enabled. An older Keychain entry could not be removed."
+  }
   var options = PresenceOptions() {
     didSet { defaults?.set(try? JSONEncoder().encode(options), forKey: "discord137") }
   }
@@ -14,6 +85,9 @@ import SwiftUI
       (try? JSONDecoder().decode(
         PresenceOptions.self, from: defaults?.data(forKey: "discord137") ?? Data()))
       ?? PresenceOptions()
+    pair.load(owner:player.library.owner?.uuidString ?? "guest")
+    spotify.pair = pair
+    brainz.pair = pair
     spotify.start(player)
     brainz.start(player, "listenbrainz")
     remote.player = player
@@ -91,11 +165,24 @@ struct ConnectionsView: View {
     VStack(alignment: .leading, spacing: 12) {
       switch item {
       case .listens:
+        if hub.pair.locked {
+          Button("Unlock Spotify and ListenBrainz…") { hub.unlockPair(p) }
+          Text("One Keychain request restores your saved connections.").font(.callout)
+        } else {
+        if hub.pair.enabled {
+          Label("Shared unlock",systemImage:"lock.open")
+        } else if hub.spotify.grant != nil && hub.brainz.account != nil {
+          Button("Use one unlock for both services") { hub.combine(p) }
+            .disabled(hub.spotify.busy || hub.brainz.busy)
+          Text("Move both sign-ins into one Keychain entry for this library. Your Scarrlett login stays separate.").font(.callout)
+        }
         SpotifyForm(model: hub.spotify, p: p)
           .onAppear { hub.spotify.restoreIfNeeded(p) }
         Divider()
         ServiceForm(model: hub.brainz)
           .onAppear { hub.brainz.restoreIfNeeded() }
+        }
+        if !hub.pair.note.isEmpty { Text(hub.pair.note) }
       case .remote: DeviceForm(model: hub.remote)
       default: DiscordForm(hub: hub, p: p)
       }

@@ -168,7 +168,7 @@ struct AlbumFlow:View {
   private func advance(_ delta:Int) {
     guard cards.count>1 else{return}
     let next=(center+delta%cards.count+cards.count)%cards.count
-    withAnimation(flat ? nil:.spring(duration:0.36,bounce:0.08)) {
+    withAnimation(flat ? nil:.spring(duration:0.25,bounce:0)) {
       p.browser.homeAlbumID=cards[next].id
     }
   }
@@ -228,8 +228,8 @@ struct AlbumFlow:View {
           let visible=Self.slots(count:cards.count,center:center,radius:radius)
           let middle=min(radius,(cards.count-1)/2)
           ZStack {
-            ForEach(visible,id:\.self) { i in
-              sleeve(cards[i],(visible.firstIndex(of:i) ?? middle)-middle,proxy.size.width)
+            ForEach(Array(visible.enumerated()),id:\.element) { slot,i in
+              sleeve(cards[i],slot-middle,proxy.size.width)
                 .id(cards[i].id)
             }
           }.frame(width:proxy.size.width,height:160)
@@ -321,7 +321,48 @@ struct Rail:View {
     }.padding(.horizontal,4)
   }
 }
+// Only this overlay observes the changing offset. Scrolling shouldn't rebuild every shelf.
+@Observable private final class ShelfPosition {
+  var metrics = CGRect.zero
+}
+private struct ShelfScroller: View {
+  let position: ShelfPosition
+  let jump: (CGFloat)->Void
+  @State private var hover = false
+  @State private var grip: CGFloat?
+  var body: some View {
+    GeometryReader { proxy in
+      let metrics = position.metrics
+      let height = proxy.size.height
+      let range = metrics.height - metrics.width
+      if range > 1 && height > 32 {
+        let thumb = min(height,max(32,height * metrics.width / metrics.height))
+        let travel = max(1,height-thumb)
+        let y = min(travel,max(0,metrics.minY/range*travel))
+        ZStack(alignment:.top) {
+          Capsule().fill(.primary.opacity(0.08)).frame(width:4)
+          Capsule().fill(.primary.opacity(hover || grip != nil ? 0.8 : 0.38))
+            .frame(width:hover || grip != nil ? 8 : 5,height:thumb).offset(y:y)
+        }.frame(width:16,height:height,alignment:.top).contentShape(Rectangle())
+          .onHover { hover = $0 }
+          .gesture(DragGesture(minimumDistance:0).onChanged { event in
+            let start = event.startLocation.y
+            let offset = grip ?? ((y...y+thumb).contains(start) ? start-y : thumb/2)
+            grip = offset
+            jump(min(1,max(0,(event.location.y-offset)/travel))*range)
+          }.onEnded { _ in grip=nil })
+          .accessibilityElement().accessibilityLabel("Page position")
+          .accessibilityValue("\(Int(y/travel*100)) percent")
+          .accessibilityAdjustableAction { direction in
+            jump(min(range,max(0,metrics.minY + (direction == .increment ? 1 : -1)*metrics.width*0.8)))
+          }
+      }
+    }.frame(width:16).padding(.vertical,6)
+  }
+}
+
 struct DiscoveryView:View {
+  @State private var scrollMetrics = ShelfPosition()
   let p:Player
   var exploring:Bool
   private var d:Discovery { p.browser }
@@ -373,11 +414,21 @@ struct DiscoveryView:View {
             Button("Try again") { Task { await d.discover(); if exploring { await d.charts() } } }.buttonStyle(.glass)
           }.frame(maxWidth:.infinity).padding(30)
         }
-      }.padding(.top,12).padding(.bottom,32)
+      }.padding(.top,12).padding(.bottom,32).padding(.trailing,16)
     }.scrollPosition(Binding(get:{exploring ? d.exploreScroll:d.homeScroll},set:{value in
       if exploring {d.exploreScroll=value} else {d.homeScroll=value}
     })).scrollIndicators(.never).frame(maxWidth:.infinity,maxHeight:.infinity)
-      .onScrollGeometryChange(for:Bool.self) { $0.contentOffset.y <= 1 } action:{ _,value in atTop=value }
+      .onScrollGeometryChange(for:CGRect.self) { g in
+        CGRect(x:0,y:g.contentOffset.y.rounded(),width:g.containerSize.height,height:g.contentSize.height)
+      } action:{ _,value in
+        scrollMetrics.metrics=value
+        if atTop != (value.minY <= 1) { atTop=value.minY <= 1 }
+      }
+      .overlay(alignment:.trailing) {
+        ShelfScroller(position:scrollMetrics) { y in
+          if exploring { d.exploreScroll.scrollTo(y:y) } else { d.homeScroll.scrollTo(y:y) }
+        }
+      }
       .onScrollPhaseChange { _,phase in scrolling=phase != .idle }
       .onHover { hovering=$0 }
       .onChange(of:revision,initial:true) {
@@ -763,6 +814,7 @@ private struct CoverWheel:NSViewRepresentable {
             self.action?(-max(-4,min(4,steps)))
           }
         } else {
+          guard abs(dx)>abs(dy) || event.modifierFlags.contains(.shift) else { return event }
           let delta=abs(dx)>abs(dy) ? dx:dy
           if delta != 0 {self.action?(delta<0 ? 1:-1)}
         }
@@ -903,6 +955,7 @@ private struct SongResults:View {
   @Bindable var page:Page
   let cards:[MusicCard]
   @AppStorage("browseCovers143") var covers=false
+  @Environment(\.accessibilityReduceMotion) private var reduceListMotion
   @State private var limit=60
   @State private var compact=false
   var body:some View {
@@ -944,9 +997,11 @@ private struct SongResults:View {
         do {try await Task.sleep(for:.milliseconds(130))} catch {return}
         guard !Task.isCancelled,let i=cards.firstIndex(where:{$0.id==value}) else{return}
         if i>=limit {limit=min(cards.count,(i/60+1)*60)}
-        var transaction=Transaction()
-        transaction.disablesAnimations=true
-        withTransaction(transaction){reader.scrollTo(value,anchor:.top)}
+        let previous=page.topSong.flatMap { id in cards.firstIndex { $0.id==id } }
+        let nearby = abs(i-(previous ?? 0)) <= 6
+        withAnimation(nearby && !reduceListMotion ? .easeOut(duration:0.19):nil) {
+          reader.scrollTo(value,anchor:.top)
+        }
       }
     }.onGeometryChange(for:Bool.self) { $0.size.height < 240 } action: { compact=$0 }
   }

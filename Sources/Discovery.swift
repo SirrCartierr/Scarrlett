@@ -225,8 +225,12 @@ enum Detail {
     !hidden.contains("Song · "+song.matchKey) && !hidden.contains("Artist · "+SongInfo.normalized(song.song.lead))
   }
   func visible(_ shelves:[Shelf],home:Bool)->[Shelf] {
-    shelves.compactMap { shelf in
+    // Skip per-track normalization and temporary arrays for unfiltered libraries.
+    if hidden.isEmpty { return shelves }
+    let filterCards = hidden.contains { $0.hasPrefix("Song · ") || $0.hasPrefix("Artist · ") }
+    return shelves.compactMap { shelf in
       if home && hidden.contains("Home · "+shelf.title) {return nil}
+      if !filterCards { return shelf }
       let cards=shelf.cards.filter { card in
         if let t=card.track {return allows(t)}
         return !hidden.contains("Artist · "+SongInfo.normalized(card.kind == .artist ? card.title:card.subtitle))
@@ -399,18 +403,19 @@ enum Detail {
     let familiar = history + history.compactMap(\.album)
     let fresh = personal.filter { !prior.contains($0.id) }
     let picks = home.only(.song)
+    let trending = explore.only(.song)
     let releases = explore.only(.album)
     let albums = fresh.compactMap(\.album) + artist.only(.album) + picks.compactMap(\.album)
     let more = (home.only(.playlist) + artist.only(.playlist)).unique
-    let discovery = fresh.isEmpty ? Array(explore.only(.song).dropFirst(20)) : Array(fresh.dropFirst(22))
-    let instant = (Array(fresh.prefix(4)) + picks + Array(explore.only(.song).prefix(6))).unique
+    let discovery = fresh.isEmpty ? Array(trending.dropFirst(20)) : Array(fresh.dropFirst(22))
+    let instant = (Array(fresh.prefix(4)) + picks + Array(trending.prefix(6))).unique
     return [
       Shelf("Quick Picks",Array(instant.prefix(18))),
       Shelf("Listen Again",familiar),
       Shelf("Made for You",Array(fresh.dropFirst(4).prefix(18))),
       Shelf("Recommended Albums",albums.isEmpty ? releases : albums),
       Shelf("Discover New Music",Array(discovery.prefix(18))),
-      Shelf("Trending Now",explore.only(.song)),
+      Shelf("Trending Now",trending),
       Shelf("New Releases",releases),
       Shelf("Similar Artists",artist.only(.artist)),
       Shelf("Recommended Playlists",more)

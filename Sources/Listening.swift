@@ -63,7 +63,7 @@ struct ListenAccount: Codable, Sendable {
     var r = URLRequest(
       url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     r.setValue(
-      "Scarrlett/1.5.4 (https://github.com/SirrCartierr/Scarrlett)",
+      "Scarrlett/1.5.5 (https://github.com/SirrCartierr/Scarrlett)",
       forHTTPHeaderField: "User-Agent")
     r.httpShouldHandleCookies = false
     r.setValue("Token " + token, forHTTPHeaderField: "Authorization")
@@ -116,7 +116,7 @@ struct ListenAccount: Codable, Sendable {
       "artist_name": s.artist, "track_name": s.title,
       "additional_info": [
         "media_player": "Scarrlett", "submission_client": "Scarrlett",
-        "submission_client_version": "1.5.4",
+        "submission_client_version": "1.5.5",
       ],
     ]
     if !s.album.isEmpty { metadata["release_name"] = s.album }
@@ -135,7 +135,29 @@ struct ListenAccount: Codable, Sendable {
   var status = ""
   var user = ""
   var busy = false
-  private var account: ListenAccount?
+  var pair: ConnectionPair?
+  private(set) var account: ListenAccount?
+  func restorePair(_ saved: ListenAccount?) {
+    pendingRestore = false
+    needsUnlock = false
+    account = saved
+    user = saved?.name ?? ""
+    status = ""
+  }
+  private func persist(_ value: ListenAccount) throws -> Bool {
+    if let pair, pair.enabled {
+      guard var record = pair.record else { return false }
+      record.brainz = value
+      return pair.write(record)
+    }
+    let changes = [kSecValueData as String:try JSONEncoder().encode(value)]
+    let result = SecItemUpdate(query as CFDictionary,changes as CFDictionary)
+    if result != errSecItemNotFound { return result == errSecSuccess }
+    var entry = query
+    entry[kSecValueData as String] = changes[kSecValueData as String]
+    entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    return SecItemAdd(entry as CFDictionary,nil) == errSecSuccess
+  }
   private var defaults: UserDefaults?
   private var identifier = ""
   private var auth: Task<Void, Never>?
@@ -150,7 +172,7 @@ struct ListenAccount: Codable, Sendable {
     }
     set { defaults?.set(try? JSONEncoder().encode(newValue), forKey: identifier) }
   }
-  private var query: [String: Any] {
+  var query: [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "com.sirrcartierr.scarrlett.listening",
@@ -161,6 +183,7 @@ struct ListenAccount: Codable, Sendable {
   func start(_ p: Player, _ name: String) {
     defaults = p.library.defaults
     identifier = name + "." + (p.library.owner?.uuidString ?? "guest")
+    if let pair, pair.enabled { restorePair(pair.record?.brainz); return }
     pendingRestore = defaults?.bool(forKey: identifier + ".enabled") == true
     if pendingRestore && !queue.isEmpty { restoreIfNeeded() }
   }
@@ -208,8 +231,7 @@ struct ListenAccount: Codable, Sendable {
           status = "Different account. Disconnect first."
           return
         }
-        let changes = [kSecValueData as String: try JSONEncoder().encode(replacement)]
-        guard SecItemUpdate(query as CFDictionary, changes as CFDictionary) == errSecSuccess else {
+        guard try persist(replacement) else {
           status = "Keychain update failed"
           return
         }
@@ -237,11 +259,7 @@ struct ListenAccount: Codable, Sendable {
           result.name = try await input.verify()
         }
         try Task.checkCancellation()
-        var q = query
-        q[kSecValueData as String] = try JSONEncoder().encode(result)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        SecItemDelete(query as CFDictionary)
-        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else {
+        guard try persist(result) else {
           status = "Keychain save failed"
           return
         }
@@ -273,9 +291,14 @@ struct ListenAccount: Codable, Sendable {
     busy = false
   }
   func disconnect() {
+    if let pair, var record = pair.record {
+      record.brainz = nil
+      guard pair.write(record) else { return }
+    }
     stop()
     queue = []
     defaults?.removeObject(forKey: identifier + ".enabled")
+    if pair?.enabled == true { return }
     let result = SecItemDelete(query as CFDictionary)
     if result != errSecSuccess && result != errSecItemNotFound {
       status = "Remove the saved entry in Keychain Access."

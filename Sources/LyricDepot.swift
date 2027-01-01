@@ -200,7 +200,8 @@ actor LyricDepot {
 
   func listen(_ song:SongInfo,id:String,unison:Bool,force:Bool=false,better:Bool=false,order:LyricOrder?=nil) -> AsyncStream<Result> {
     let preferences=order.map{"|131:"+$0.active.map(\.rawValue).joined(separator:",")} ?? ""
-    let key = id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + "|direct133" + preferences
+    let remix = song.edition.contains("remix")
+    let key = (remix ? "remix-v2|" : "") + id + "|" + song.key + (unison ? "|u" : "|l") + (better ? "|b":"") + "|direct133" + preferences
     let (stream,sink) = AsyncStream<Result>.makeStream(bufferingPolicy:.bufferingNewest(2))
     var seed=Result(order:order)
     if !force, var hit=cached(key,song:song) {
@@ -234,6 +235,9 @@ actor LyricDepot {
       if let order {
         sources.removeAll { source in !order.active.contains(where:{$0.provider==source}) }
       }
+      // These endpoints return timing data without identifying the recording.
+      // Duration alone cannot distinguish a remix from the studio cut.
+      if remix { sources.removeAll { $0 == "qq" || $0 == "better" } }
       await withTaskGroup(of:(String,LyricSheet).self) { group in
         for source in sources {
           group.addTask {

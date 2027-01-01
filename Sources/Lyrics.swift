@@ -145,6 +145,11 @@ extension SongInfo {
     for tag in ["live","acoustic","instrumental","clean","explicit","remix","sped up","slowed","karaoke","radio edit"] {
       if s.range(of:"(?i)\\b"+tag+"(?: version)?(?:\\s*[\\]\\)]|$)",options:.regularExpression) != nil {tags.insert(tag)}
     }
+    // YouTube sometimes puts the version only on the single, after the featured credit.
+    if album.contains(/(?i)[(\[][^)\]]*\bremix\b[^)\]]*[)\]]\s*$/)
+        || title.contains(/(?i)\bremix\s+(?:feat\.?|ft\.?|featuring)\s/) {
+      tags.insert("remix")
+    }
     return tags
   }
   var bareTitle: String {

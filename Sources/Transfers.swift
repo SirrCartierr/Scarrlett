@@ -237,7 +237,8 @@ struct TransferList: Identifiable, Sendable {
   var busy = false
   var owner = ""
   var task: Task<Void, Never>?
-  private var query: ServiceJSON {
+  var pair: ConnectionPair?
+  var query: ServiceJSON {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "com.sirrcartierr.scarrlett.spotify",
@@ -256,6 +257,7 @@ struct TransferList: Identifiable, Sendable {
     loadedOwner = current
     owner = current
     grant = nil
+    if let pair, pair.enabled { grant = pair.record?.spotify; return }
     var q = query
     q[kSecReturnData as String] = true
     var data: CFTypeRef?
@@ -267,6 +269,13 @@ struct TransferList: Identifiable, Sendable {
   }
   func save(_ g: Grant) throws {
     try Task.checkCancellation()
+    if let pair, pair.enabled {
+      guard var record = pair.record else { throw URLError(.userAuthenticationRequired) }
+      record.spotify = g
+      guard pair.write(record) else { throw URLError(.cannotWriteToFile) }
+      grant = g
+      return
+    }
     let data = [kSecValueData as String: try JSONEncoder().encode(g)]
     var status = SecItemUpdate(query as CFDictionary, data as CFDictionary)
     if status == errSecItemNotFound {
@@ -278,7 +287,12 @@ struct TransferList: Identifiable, Sendable {
     grant = g
   }
   func disconnect() {
-    let code = SecItemDelete(query as CFDictionary)
+    let code: OSStatus
+    if let pair, var record = pair.record {
+      record.spotify = nil
+      guard pair.write(record) else { return }
+      code = errSecSuccess
+    } else { code = SecItemDelete(query as CFDictionary) }
     guard code == errSecSuccess || code == errSecItemNotFound else {
       message = "Keychain unavailable"
       return

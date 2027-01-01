@@ -40,7 +40,15 @@ extension SongInfo {
   }
   func recordingScore(_ other:SongInfo)->Double? {
     let norm=Self.normalized
-    guard !titleKey.isEmpty,titleKey==other.titleKey,edition==other.edition,
+    let versions = edition
+    guard versions == other.edition else { return nil }
+    // A single may carry the remix label on its album instead of the song.
+    // Only ignore a generic suffix when both recordings identify as remixes.
+    func matchKey(_ song: SongInfo) -> String {
+      guard versions.contains("remix") else { return song.titleKey }
+      return Self.normalized(song.liveLookupTitle.replacing(/(?i)\s*(?:[-–—]|[(\[])\s*remix\s*[)\]]?$/,with:""))
+    }
+    guard !titleKey.isEmpty,matchKey(self)==matchKey(other),
           !norm(artist).isEmpty,!norm(other.artist).isEmpty,
           duration.isFinite,other.duration.isFinite else { return nil }
     let albumMatch = !albumKey.isEmpty && albumKey==other.albumKey

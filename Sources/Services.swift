@@ -349,6 +349,7 @@ struct DecodedArt:Sendable {
   static let shared = CoverStore()
   private final class Box:NSObject {
     let art:DecodedArt
+    lazy var thumbnail = NSImage(cgImage:art.image,size:.zero)
     init(_ art:DecodedArt) { self.art=art }
   }
   private struct Flight {
@@ -372,11 +373,14 @@ struct DecodedArt:Sendable {
     if requests[key]?.readers.isEmpty == true { requests.removeValue(forKey:key)?.task.cancel() }
   }
   func fetch(_ input:String?,pixels:Int=768) async -> DecodedArt? {
+    await box(input,pixels:pixels)?.art
+  }
+  private func box(_ input:String?,pixels:Int) async -> Box? {
     guard var path=input,!Task.isCancelled else { return nil }
     if pixels <= 320 { path=path.replacingOccurrences(of:"=w800-h800",with:"=w\(pixels)-h\(pixels)") }
     guard let url=URL(string:path),url.scheme=="https" else { return nil }
     let key=String(pixels)+path
-    if let hit=images.object(forKey:key as NSString) { return hit.art }
+    if let hit=images.object(forKey:key as NSString) { return hit }
     let id=UUID()
     if requests[key] == nil {
       let task=Task.detached(priority:.utility) { () -> DecodedArt? in
@@ -393,12 +397,75 @@ struct DecodedArt:Sendable {
     } onCancel: { Task { @MainActor in self.release(key,id) } }
     if requests[key]?.token == flight.token {
       requests[key]=nil
-      if let art { images.setObject(Box(art),forKey:key as NSString,cost:art.image.bytesPerRow*art.image.height) }
+      if let art {
+        let cached = Box(art)
+        images.setObject(cached,forKey:key as NSString,cost:art.image.bytesPerRow*art.image.height)
+        return Task.isCancelled ? nil:cached
+      }
     }
-    return Task.isCancelled ? nil:art
+    guard !Task.isCancelled, let art else { return nil }
+    return images.object(forKey:key as NSString) ?? Box(art)
   }
   func load(_ path:String?,pixels:Int=768) async -> NSImage? {
-    guard let art=await fetch(path,pixels:pixels) else { return nil }
-    return NSImage(cgImage:art.image,size:.zero)
+    await box(path,pixels:pixels)?.thumbnail
+  }
+}
+
+struct VideoOption: Identifiable, Sendable {
+  let id: String
+  let title: String
+  var offset = 0.0
+  func link(at seconds: Double) -> URL? {
+    guard id.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil else { return nil }
+    let time = seconds + offset
+    let start = time.isFinite ? Int(min(86400,max(0,time))) : 0
+    return URL(string:"https://www.youtube.com/watch?v=\(id)&t=\(start)s")
+  }
+}
+
+extension MusicRows {
+  static func pairedVideo(_ root: Obj, song: String) -> VideoOption? {
+    let tabs = at(root,"contents","singleColumnMusicWatchNextResultsRenderer","tabbedRenderer",
+                  "watchNextTabbedResultsRenderer","tabs") as? [Obj] ?? []
+    for tab in tabs {
+      let rows = at(tab,"tabRenderer","content","musicQueueRenderer","content",
+                    "playlistPanelRenderer","contents") as? [Obj] ?? []
+      for row in rows {
+        guard let wrapper = row["playlistPanelVideoWrapperRenderer"] as? Obj,
+              at(wrapper,"primaryRenderer","playlistPanelVideoRenderer","videoId") as? String == song,
+              let alternatives = wrapper["counterpart"] as? [Obj] else { continue }
+        for entry in alternatives {
+          guard let video = at(entry,"counterpartRenderer","playlistPanelVideoRenderer") as? Obj,
+                let id = video["videoId"] as? String, id != song,
+                id.wholeMatch(of:/[A-Za-z0-9_-]{11}/) != nil,
+                let type = at(video,"navigationEndpoint","watchEndpoint","watchEndpointMusicSupportedConfigs",
+                              "watchEndpointMusicConfig","musicVideoType") as? String,
+                ["MUSIC_VIDEO_TYPE_OMV","MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC","MUSIC_VIDEO_TYPE_UGC"].contains(type)
+          else { continue }
+          let segment = (at(entry,"segmentMap","segment") as? [Obj])?.first
+          func number(_ key: String) -> Double? {
+            if let n = segment?[key] as? NSNumber { return n.doubleValue }
+            return Double(segment?[key] as? String ?? "")
+          }
+          var offset = 0.0
+          if let a = number("counterpartVideoStartTimeMilliseconds"),
+             let b = number("primaryVideoStartTimeMilliseconds") { offset = (a-b)/1000 }
+          return VideoOption(id:id,title:label(video["title"]),offset:offset)
+        }
+      }
+    }
+    return nil
+  }
+}
+
+extension MusicAPI {
+  func videos(for id:String, song:SongInfo) async throws -> (paired:VideoOption?, choices:[VideoOption]) {
+    if let root = try? await response("next",["videoId":id,"isAudioOnly":true,"enablePersistentPlaylistPanel":true]),
+       let hit = MusicRows.pairedVideo(root,song:id) { return (hit,[]) }
+    try Task.checkCancellation()
+    let root = try await response("search",["query":song.artist+" "+song.title,
+      "params":"EgWKAQIQAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D"])
+    let hits = MusicRows.parse(root) { _,_ in }.filter { $0.kind == .song && $0.id != id }
+    return (nil,hits.prefix(6).map { VideoOption(id:$0.id,title:$0.title+" · "+$0.subtitle) })
   }
 }
