@@ -59,7 +59,7 @@ import SwiftUI
           panel.orderFrontRegardless()
         }
         .onAppear {
-        updates.start(accounts)
+        updates.start()
         NSApp.setActivationPolicy(.regular)
         // Use the installed artwork even when macOS retains an older icon.
         if let url=Bundle.main.url(forResource:"AppIcon",withExtension:"icns"),
@@ -283,7 +283,7 @@ struct Deck: View {
           closeSearch()
           withAnimation(motion) { d.returnHome() }
         } label: {
-          Text("Scarrlett").font(.custom("SnellRoundhand",fixedSize:36))
+          ScarrlettSignature()
             .fixedSize().padding(.horizontal,4).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Scarrlett, go to Home").help("Go to Home")
         search.frame(minWidth:142,idealWidth:w * 0.24,maxWidth:310).padding(.leading,6).zIndex(2)
@@ -609,5 +609,91 @@ private struct PlayerGlass<S:InsettableShape>:ViewModifier {
 extension View {
   func scarrlettGlass(_ radius:CGFloat)->some View {
     modifier(PlayerGlass(shape:RoundedRectangle(cornerRadius:radius,style:.continuous)))
+  }
+}
+
+// Hand-lettered on a shared baseline. Hairlines join the pressure strokes.
+struct ScarrlettSignature: View {
+  var body: some View {
+    Canvas { context,size in
+      context.scaleBy(x:size.width/260,y:size.height/82)
+      var pen=Path()
+      func start(_ x:Double,_ y:Double) { pen.move(to:CGPoint(x:x,y:y)) }
+      func curve(_ a:Double,_ b:Double,_ c:Double,_ d:Double,_ x:Double,_ y:Double) {
+        pen.addCurve(to:CGPoint(x:x,y:y),control1:CGPoint(x:a,y:b),control2:CGPoint(x:c,y:d))
+      }
+      func ink(_ width:Double) {
+        context.stroke(pen,with:.foreground,style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+        pen=Path()
+      }
+      start(55,27)
+      curve(72,7,36,7,28,23)
+      ink(2.8)
+      start(28,23)
+      curve(21,36,53,37,46,51)
+      ink(5.2)
+      start(46,51)
+      curve(38,67,1,64,8,49)
+      curve(13,39,25,48,23,55)
+      curve(28,67,52,51,66,41)
+      curve(80,34,73,47,69,46)
+      ink(2.35)
+      start(68,40)
+      curve(55,45,51,63,65,59)
+      ink(4.6)
+      start(65,59)
+      curve(79,55,86,32,99,41)
+      ink(2.35)
+      start(98,42)
+      curve(89,32,70,60,81,60)
+      ink(4.4)
+      start(81,60)
+      curve(87,60,96,46,101,40)
+      ink(2.35)
+      start(101,40)
+      curve(97,47,87,60,95,60)
+      ink(4.6)
+      for i in [0.0,23.0] {
+        start(95+i,60)
+        curve(102+i,60,122+i,31,114+i,38)
+        curve(106+i,46,120+i,45,125+i,41)
+        ink(2.35)
+        start(125+i,41)
+        curve(120+i,47,110+i,60,118+i,60)
+        ink(4.4)
+      }
+      start(141,60)
+      curve(152,59,193,6,181,12)
+      curve(172,15,158,39,154,46)
+      ink(2.35)
+      start(154,46)
+      curve(149,54,149,61,157,60)
+      ink(4.7)
+      start(157,60)
+      curve(168,58,195,33,182,39)
+      curve(173,43,168,50,168,54)
+      ink(2)
+      start(177,42)
+      curve(168,49,162,64,178,59)
+      ink(4.4)
+      start(178,59)
+      curve(189,56,204,34,214,21)
+      ink(2.35)
+      for i in [0.0,19.0] {
+        start(214+i,21)
+        curve(205+i,35,183+i,61,196+i,60)
+        ink(4.4)
+        start(196+i,60)
+        if i==0 {curve(205,60,224,32,233,21)}
+        else {curve(225,60,239,38,255,36)}
+        ink(2.35)
+      }
+      start(187,36)
+      curve(200,32,234,35,247,30)
+      ink(2)
+    }.frame(width:128,height:41)
+      .foregroundStyle(Color(red:1,green:0.22,blue:0.29))
+      .shadow(color:.black.opacity(0.65),radius:2,y:1)
+      .accessibilityHidden(true)
   }
 }

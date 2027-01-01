@@ -6,7 +6,7 @@ Changes to the app on main trigger the read-only Release reminder workflow. Its 
 
 - Increase the build number in both Xcode configurations. Increase the marketing version for each stable release. Refresh the README, repository description if the scope changed and `Update-VERSION.md`. Run `bash Scripts/check-release.sh v1.1.8` with the previous stable tag substituted.
 - Run the [test checklist](../Tests/README.md) and [design checks](../AGENTS.md). Review the privacy page when data handling changes. Confirm a clean backup before a real upgrade.
-- A commit makes source available. Preview 4 and later check the 30 most recent GitHub releases for a newer preview or stable release with the matching Mac ZIP. Anyone on 1.1.8 or previews 1–3 needs to install preview 4 manually to receive preview notices. The preview checks on launch when due and about daily while open, and offers a manual check in the app menu. A non-preview build without Sparkle checks only the latest stable release. It cannot validate future hardware or OS changes. Keep the same requirements for this channel or implement explicit compatibility metadata first.
+- A commit makes source available. Preview 4 and later check the 30 most recent GitHub releases for a newer preview or stable release with the matching Mac ZIP. Anyone on 1.1.8 or previews 1–3 needs to install preview 4 manually to receive preview notices. The preview checks on launch when due and about daily while open, and offers a manual check in the app menu. A stable build checks only the latest stable release. It cannot validate future hardware or OS changes. Keep the same requirements for this channel or implement explicit compatibility metadata first.
 
 ## Manual previews
 
@@ -14,16 +14,16 @@ Increase `ScarrlettPreviewNumber` in `package.sh` for each preview of the same m
 
 ## Signed distribution
 
-For the free release channel run `bash Scripts/release.sh --adhoc`. Use the same Keychain account `com.sirrcartierr.scarrlett` for every version. The public value must match Scripts/SparklePublicKey.txt. Never commit or share the private key. Keep a secure offline backup. A lost key may require users to reinstall manually.
+For the free release channel run `bash Scripts/release.sh --adhoc`. Use the same Keychain account `com.sirrcartierr.scarrlett` for every version. The public value must match Scripts/UpdatePublicKey.txt. Never commit or share the private key. Keep a secure offline backup. A lost key may require users to reinstall manually.
 
-Keep the generated appcast.xml and ZIP byte-for-byte unchanged. Release notes are embedded. Upload the ZIP, checksum and appcast.xml together before marking a GitHub release Latest. Download the latest appcast.xml and ZIP and run `swift Tests/VerifyUpdate.swift /Applications/Scarrlett.app appcast.xml Scarrlett-VERSION.zip` on the matching installation. Verify the feed itself with the pinned sign_update tool and the same account. Never use package.sh for the update channel.
+Keep the generated appcast.xml and ZIP byte-for-byte unchanged. Release notes are embedded. Upload the ZIP, checksum and appcast.xml together before marking a GitHub release Latest. Download the latest appcast.xml and ZIP and run `swift Tests/VerifyUpdate.swift /Applications/Scarrlett.app appcast.xml Scarrlett-VERSION.zip` on the matching installation. This checks both signatures with the public key. Never use package.sh for the update channel.
 
 ### Developer ID channel
 
-The distribution script pins [Sparkle 2.11.0](https://sparkle-project.org/documentation/) and checks its archive digest. Use `bash Scripts/release.sh --check` for the compile and link check. This produces no installable release. The normal local package has no Sparkle dependency.
+Use `bash Scripts/release.sh --check` to compile the app and exercise the native signer with an ephemeral key. The XML format and SUPublicEDKey field remain compatible with previous installations.
 
-1. On a trusted release Mac, prepare a Developer ID Application identity, an Apple notarytool Keychain profile and a persistent Sparkle EdDSA key. Use the pinned Sparkle generate_keys utility for the first setup, back up the private key securely and retain it across updates. Only the public key goes in the app.
-2. Set `DEVELOPER_ID` and `NOTARY_PROFILE` to the identity and profile names. Run `bash Scripts/release.sh`. The script signs the embedded helpers, framework and app with the hardened runtime, submits for notarisation, staples and validates, then creates the final ZIP and signed feed. No credentials belong in the repository. The full signing path needs a real identity and a rehearsal.
+1. On a trusted release Mac, prepare a Developer ID Application identity, an Apple notarytool Keychain profile and the existing Ed25519 signing key. The native signer expects the existing 32-byte seed stored as base64 in the publisher’s login Keychain. Only the public key goes in the app.
+2. Set `DEVELOPER_ID` and `NOTARY_PROFILE` to the identity and profile names. Run `bash Scripts/release.sh`. The script signs the app with the hardened runtime, submits for notarisation, staples and validates, then creates the final ZIP and signed feed. No credentials belong in the repository. The full signing path needs a real identity and a rehearsal.
 3. Review the ZIP, embedded notes and appcast in the printed public directory. Confirm the bundle ID, build, minimum OS, signature and HTTPS asset URLs. Check the extracted app with codesign and Gatekeeper on a clean Mac. Test upgrade from a prior signed build on an isolated feed. Check dismissal, failed downloads, offline retry, playback, library migration and paused recovery. Do not publish on a failed rehearsal.
 4. Upload the signed files together to a draft release tagged `vVERSION`, with `Scarrlett-VERSION.zip` and `appcast.xml`. Publish as Latest only after the checks pass. The feed URL is `https://github.com/SirrCartierr/Scarrlett/releases/latest/download/appcast.xml`. Verify the downloaded bytes, redirects and update check on a previous installation. Keep earlier signed builds available. Use a higher build number for a corrective release.
 

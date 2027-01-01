@@ -2,15 +2,15 @@
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.5.6](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.6/Scarrlett-1.5.6.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.6.md)
+**[Download Scarrlett 1.5.7](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.7/Scarrlett-1.5.7.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.7.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.5.6 · build 59
+## What’s new in 1.5.7 · build 60
 
-Quieter Keychain access, direct signed updates on eligible Macs and removal of the music video player. From 1.5.2 or later, choose Scarrlett → Check for Updates… to install and relaunch.
+A red handwritten Home button, artwork-inspired colour gradients and a native signed updater. From 1.5.2 or later, choose Scarrlett → Check for Updates… to install and relaunch.
 
 
 ## What’s new in 1.5.2 · build 55
@@ -110,7 +110,7 @@ Scarrlett buffers more of the current song and retries a silent AAC stream near 
 - **Your playlists.** Choose **New Playlist** in Library or **Add to Playlist** beside a liked streaming track. Reorder songs, include repeats and pick a cover. **More → Playlists** jumps straight to your lists.
 - **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
 - **Optional accounts.** Google sign-in and sync were confirmed on one Mac with build 25. Access is still in testing. Open **More → Profile & Settings → Account & Sync → Continue with Google**. Choose **Merge my saves** to copy guest likes and playlists. Keep a JSON backup while recovery on a second physical Mac is being verified. Public playback and local playlists work without an account.
-- **Updates.** Official builds from 1.5.2 include Sparkle. Manage automatic checks and installation on quit in Settings → General.
+- **Updates.** Manage daily GitHub update checks in Settings → General. The native updater verifies signed releases before installation.
 
 [What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
 
@@ -152,6 +152,6 @@ With Xcode 26 or later installed, open `Scarrlett.xcodeproj`, select the **Scarr
 bash package.sh GCC_GENERATE_DEBUGGING_SYMBOLS=NO
 ```
 
-The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build adds Sparkle. Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
+The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build includes a pinned Ed25519 public key. Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
 [Testing and diagnostics](Tests/README.md) · [Report an issue](https://github.com/SirrCartierr/Scarrlett/issues)

@@ -217,6 +217,61 @@ struct CinematicBackdrop:View {
   }
 }
 
+// A small, track-specific field behind the Scarrlett controls. Only the four
+// interior points drift, so the window edges stay pinned during playback.
+struct SleeveLights: View {
+  let accent:Int
+  let secondary:Int?
+  let seed:Int
+  let moving:Bool
+  @State private var elapsed=0.0
+  @State private var origin=Date.now
+
+  static func colors(_ primary:Int,_ secondary:Int?,_ seed:Int) -> [Color] {
+    func hsb(_ rgb:Int) -> (Double,Double) {
+      let c=NSColor(srgbRed:Double(rgb>>16)/255,green:Double(rgb>>8&255)/255,blue:Double(rgb&255)/255,alpha:1)
+        .usingColorSpace(.deviceRGB)!
+      return (c.hueComponent,c.saturationComponent)
+    }
+    let (h,s)=hsb(primary)
+    let (other,sat)=hsb(secondary ?? primary)
+    let distance=min(abs(h-other),1-abs(h-other))
+    let base=s<0.09 ? Double(seed%36)/36:h
+    let offset=0.105+Double(seed%11)/100
+    let companion=distance>0.09 && sat>0.16 ? other:base+(seed%2==0 ? offset : -offset)
+    func tone(_ hue:Double,_ light:Double,_ saturation:Double) -> Color {
+      Color(hue:(hue+1).truncatingRemainder(dividingBy:1),saturation:saturation,brightness:light)
+    }
+    let dusk=tone(base,0.17,0.69),ink=tone(companion,0.105,0.52)
+    let glow=tone(base,0.89,min(0.89,max(0.48,s)))
+    let edge=tone(companion,0.73,min(0.87,max(0.58,sat)))
+    let pearl=tone(base,0.94,0.29)
+    let mid=tone(base,0.48,0.75)
+    let shade=tone(companion,0.39,0.79)
+    return [mid,glow,dusk,shade, dusk,pearl,shade,edge, shade,mid,ink,dusk, edge,dusk,mid,ink]
+  }
+
+  var body:some View {
+    let palette=Self.colors(accent,secondary,seed)
+    let phase=Double(seed%97)*0.065
+    TimelineView(.animation(minimumInterval:1.0/20,paused:!moving)) { clock in
+      let time=elapsed+(moving ? max(0,clock.date.timeIntervalSince(origin)):0)
+      let x=Float(sin(phase+time*0.24))*0.12
+      let y=Float(cos(phase+time*0.19))*0.13
+      let points:[SIMD2<Float>]=[
+        [0,0],[0.33,0],[0.67,0],[1,0],
+        [0,0.33],[0.28+x,0.29+y],[0.69+y,0.34-x],[1,0.33],
+        [0,0.67],[0.32-y,0.71+x],[0.70-x,0.67-y],[1,0.67],
+        [0,1],[0.33,1],[0.67,1],[1,1]
+      ]
+      MeshGradient(width:4,height:4,points:points,colors:palette)
+    }
+    .onChange(of:moving) { _,running in
+      if running {origin=Date.now} else {elapsed+=max(0,Date.now.timeIntervalSince(origin))}
+    }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
 struct Aura: View {
   @AppStorage("flatBackdrop") private var flat=false
   let p: Player
@@ -248,12 +303,16 @@ struct Aura: View {
       startPoint:.topLeading,endPoint:.bottomTrailing)
   }
   private var art:NSImage? { displayed }
+  private var lights:Bool { look == .original && p.info != nil && !miniature }
+  private var lightSeed:Int {
+    (p.uri ?? p.info?.key ?? "").utf8.reduce(0){($0*31+Int($1))%65521}
+  }
   var body: some View {
     GeometryReader { geo in
       let w=geo.size.width, h=geo.size.height
       ZStack {
         Color(rgb:0x050304)
-        if !flat && art == nil {
+        if !flat && art == nil && !lights {
           CrimsonSilk(moving:wavesMoving,interval:max(1.0/30,p.lyricInterval ?? 0))
             .frame(width:w/2,height:h/2).drawingGroup(opaque:true)
             .scaleEffect(2).frame(width:w,height:h)
@@ -265,7 +324,7 @@ struct Aura: View {
           }
           Color.black.opacity(max(0,min(0.29,(0.78-brightness)*0.48)))
         }
-        if !flat, let art {
+        if !flat, !lights, let art {
           ZStack {
             Color(rgb:0x050304)
             if solid || economise {
@@ -299,6 +358,15 @@ struct Aura: View {
           }.saturation(look == .spicy ? 0.1:1)
             .transition(.opacity)
         }
+        if lights && !flat {
+          let seed=lightSeed
+          SleeveLights(accent:p.artworkTint,secondary:p.secondaryTint,seed:seed,moving:wavesMoving && !solid)
+            .frame(width:w/4,height:h/4).drawingGroup(opaque:true).scaleEffect(4.05)
+            .frame(width:w,height:h).clipped()
+            .id(seed).transition(.opacity)
+          LinearGradient(colors:[.black.opacity(0.22),.black.opacity(0.34),.black.opacity(0.61)],startPoint:.top,endPoint:.bottom)
+          Color.black.opacity(max(contrast == .increased ? 0.64:0,1-brightness))
+        }
         if browsing && !nowPlaying && art != nil {Color.black.opacity(0.31)}
         if nowPlaying {
           let s=p.styles.style
@@ -311,6 +379,8 @@ struct Aura: View {
       }.frame(width:w,height:h).clipped()
         .background(VisibilityProbe(visible:$visible))
         .animation(animate ? .easeInOut(duration:0.52):nil,value:art)
+        .animation(animate ? .easeInOut(duration:0.72):nil,value:lightSeed)
+        .animation(animate ? .easeInOut(duration:0.6):nil,value:p.artworkTint)
         .onReceive(NotificationCenter.default.publisher(for:ProcessInfo.thermalStateDidChangeNotification)) { _ in economise=ProcessInfo.processInfo.economise }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in economise=ProcessInfo.processInfo.economise }
         .task(id:p.cover) {

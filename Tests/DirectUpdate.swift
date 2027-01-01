@@ -4,7 +4,7 @@ import CryptoKit
 @main struct UpdateTest {
   static func main() throws {
     let dir=URL(fileURLWithPath:CommandLine.arguments[1])
-    let key=try Curve25519.Signing.PublicKey(rawRepresentation:Data(base64Encoded:try String(contentsOfFile:"Scripts/SparklePublicKey.txt",encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines))!)
+    let key=try Curve25519.Signing.PublicKey(rawRepresentation:Data(base64Encoded:try String(contentsOfFile:"Scripts/UpdatePublicKey.txt",encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines))!)
     var feed=try Data(contentsOf:dir.appendingPathComponent("appcast.xml"))
     let package=try DirectUpdate.parse(feed,key:key,version:"1.5.5",installed:57)
     precondition((try? DirectUpdate.parse(feed,key:key,version:"1.5.5",installed:58)) == nil)

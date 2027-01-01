@@ -1,7 +1,4 @@
 import SwiftUI
-#if canImport(Sparkle)
-import Sparkle
-#endif
 
 // Only the Scarrlett Mac release formats are eligible. A final version sorts
 // after every preview of that version, even if the preview has a large number.
@@ -67,18 +64,8 @@ struct PublishedVersion: Decodable {
   var automatic=UserDefaults.standard.object(forKey:"updates.auto") as? Bool ?? true {
     didSet {
       UserDefaults.standard.set(automatic,forKey:"updates.auto")
-      #if canImport(Sparkle)
-      signed?.updater.automaticallyChecksForUpdates=automatic
-      #endif
       if !automatic {newer=nil}
       else {check(manual:false)}
-    }
-  }
-  var unattended=false {
-    didSet {
-      #if canImport(Sparkle)
-      signed?.updater.automaticallyDownloadsUpdates=unattended
-      #endif
     }
   }
   var installing=false
@@ -122,47 +109,13 @@ struct PublishedVersion: Decodable {
       }
     }
   }
-  var enabled:Bool {
-    #if canImport(Sparkle)
-    signed != nil
-    #else
-    false
-    #endif
-  }
-  #if canImport(Sparkle)
-  @ObservationIgnored private var signed:SPUStandardUpdaterController?
-  @ObservationIgnored private let delegate=UpdateDelegate()
-  #endif
   @ObservationIgnored private var timer:Task<Void,Never>?
-  func start(_ accounts:Accounts) {
-    guard timer==nil, !enabled else{return}
-    // Keep Sparkle for protected locations and existing unattended installs.
+  func start() {
+    guard timer==nil else{return}
     let location=Bundle.main.bundleURL
-    var ownCode:SecStaticCode?
-    var details:CFDictionary?
-    let adhoc = SecStaticCodeCreateWithPath(location as CFURL,[],&ownCode)==errSecSuccess
-      && ownCode.map { SecCodeCopySigningInformation($0,SecCSFlags(rawValue:kSecCSSigningInformation),&details)==errSecSuccess } == true
-      && ((details as? [String:Any])?[kSecCodeInfoFlags as String] as? UInt32).map { $0 & 0x0002 != 0 } == true  // kSecCodeSignatureAdhoc
-    direct = adhoc && !preview && key != nil && location.lastPathComponent=="Scarrlett.app"
-      && !UserDefaults.standard.bool(forKey:"SUAutomaticallyUpdate")
+    direct = !preview && key != nil && location.lastPathComponent=="Scarrlett.app"
       && FileManager.default.isWritableFile(atPath:location.deletingLastPathComponent().path)
       && !location.path.contains("/AppTranslocation/")
-    #if canImport(Sparkle)
-    if !direct,let key=Bundle.main.infoDictionary?["SUPublicEDKey"] as? String,!key.isEmpty,
-       let url=Bundle.main.infoDictionary?["SUFeedURL"] as? String,url.hasPrefix("https://") {
-      delegate.accounts=accounts;delegate.manager=self
-      let controller=SPUStandardUpdaterController(startingUpdater:false,updaterDelegate:nil,userDriverDelegate:delegate)
-      signed=controller
-      // Respect the previous GitHub reminder preference on the first Sparkle launch.
-      if UserDefaults.standard.object(forKey:"SUEnableAutomaticChecks") == nil {
-        UserDefaults.standard.set(automatic,forKey:"SUEnableAutomaticChecks")
-      }
-      controller.startUpdater()
-      automatic=controller.updater.automaticallyChecksForUpdates
-      unattended=controller.updater.automaticallyDownloadsUpdates
-      return
-    }
-    #endif
     timer=Task { [weak self] in
       while !Task.isCancelled {
         self?.check(manual:false)
@@ -178,12 +131,6 @@ struct PublishedVersion: Decodable {
   }
   func check(manual:Bool) {
     if manual {panel=true}
-    #if canImport(Sparkle)
-    if let signed {
-      if manual {panel=false;signed.checkForUpdates(nil)}
-      return
-    }
-    #endif
     guard !installing,!checking,manual || automatic else{return}
     if !manual,let last,Date().timeIntervalSince(last)<86400 {
       if let offered, let number = ReleaseNumber(offered), let current = ReleaseNumber(installed),
@@ -217,18 +164,6 @@ struct PublishedVersion: Decodable {
     }
   }
 }
-#if canImport(Sparkle)
-@MainActor final class UpdateDelegate:NSObject,@MainActor SPUStandardUserDriverDelegate {
-  weak var accounts:Accounts?
-  weak var manager:Updates?
-  var supportsGentleScheduledUpdateReminders:Bool {true}
-  func standardUserDriverShouldHandleShowingScheduledUpdate(_ update:SUAppcastItem,andInImmediateFocus focus:Bool)->Bool {
-    if accounts?.player.playing==true {manager?.newer=update.displayVersionString;return false}
-    return true
-  }
-  func standardUserDriverWillFinishUpdateSession(){manager?.newer=nil}
-}
-#endif
 
 struct UpdatePanel:View {
   @Bindable var model:Updates
@@ -251,17 +186,15 @@ struct UpdatePanel:View {
             .disabled(model.installing || model.checking)
           if !model.installError.isEmpty {Text(model.installError)}
           Button("Remind Me Tomorrow"){model.deferNotice()}.disabled(model.installing)
-        } else if model.enabled {Button("Review Update…"){model.check(manual:true)}}
-        else {
+        } else {
           Link("View release and download",destination:URL(string:Updates.releases+"/tag/v"+latest)!)
           Button("Remind Me Tomorrow"){model.deferNotice()}
         }
       } else if !model.message.isEmpty {Text(model.message)}
       Toggle("Check for updates automatically",isOn:$model.automatic)
-      if model.enabled {Toggle("Download and install on quit",isOn:$model.unattended).disabled(!model.automatic)}
-      else if model.direct { Text("Updates are verified before installation. Relaunching stops playback.").font(.callout) }
+      if model.direct { Text("Updates are verified before installation. Relaunching stops playback.").font(.callout) }
       else {Text(model.preview ? "Checks GitHub daily for previews and stable releases. Install updates manually." : "Checks GitHub daily for stable releases. Install updates manually.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
-      if let last=model.last,!model.enabled {Text("Last checked "+last.formatted()).font(.caption).foregroundStyle(.secondary)}
+      if let last=model.last {Text("Last checked "+last.formatted()).font(.caption).foregroundStyle(.secondary)}
       HStack {
         Button("Check for Updates…"){model.check(manual:true)}.disabled(model.checking)
         Spacer()

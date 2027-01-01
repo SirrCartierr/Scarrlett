@@ -62,7 +62,7 @@ Sign out after the library has synced. Signing out removes this account’s loca
 
 ### Getting updates
 
-Install the official 1.5.2 ZIP once if you have 1.5.1 or earlier. Open **Scarrlett → Check for Updates…** to review a newer release and let Sparkle install it. Under **Settings → General → Check for updates**, choose automatic checks and optionally download and install on quit. Save work before restarting. A local source build without Sparkle still opens the release page.
+Choose **Scarrlett → Check for Updates…** and select **Install and Relaunch**. Playback stops during installation. Enable daily checks in **Settings → General → Check for updates**. Preview builds, unsigned development builds and read-only installations offer the release page for manual installation. A new build may ask for Keychain access again.
 
 ## Queue and playback
 
