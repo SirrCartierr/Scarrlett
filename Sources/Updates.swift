@@ -94,16 +94,14 @@ struct PublishedVersion: Decodable {
         try DirectUpdate.swap(current,app)
         cleanup=false
         do {
-          let config=NSWorkspace.OpenConfiguration()
-          config.createsNewApplicationInstance=true
-          _ = try await NSWorkspace.shared.openApplication(at:current,configuration:config)
+          _ = try SingleLaunch.handoff(current)
         } catch {
           try DirectUpdate.swap(current,app)
           cleanup=true
           throw error
         }
         // Termination can skip Swift defers. Remove only this successful swap's
-        // staging directory, after the replacement has launched.
+        // staging directory once the relaunch helper is running.
         try? FileManager.default.removeItem(at:folder)
         NSApp.terminate(nil)
       } catch {

@@ -1,6 +1,7 @@
 import SwiftUI
 
 @main struct Scarrlett: App {
+  private let launchClaim:Void = SingleLaunch.claim()
   @Environment(\.openWindow) private var openWindow
   @AppStorage("uiLanguage") private var language="system"
   private var locale:Locale {language=="system" ? .current:Locale(identifier:language)}

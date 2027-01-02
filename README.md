@@ -1,16 +1,20 @@
 # Scarrlett
 
-**[1.6.4 · build 65](Update-1.6.4.md)** brings steadier album colours and macOS Now Playing controls. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
+**[1.6.5 · build 66](Update-1.6.5.md)** keeps one player open during launches and updates. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.6.4](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.4/Scarrlett-1.6.4.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.4.md)
+**[Download Scarrlett 1.6.5](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.5/Scarrlett-1.6.5.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.5.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.6.4 · build 65
+## What’s new in 1.6.5 · build 66
+
+Updates wait for Scarrlett to close before reopening it. Duplicate launches activate the running player.
+
+## Earlier in 1.6.4 · build 65
 
 The background stays consistent across an album. Under Playback, enable optional lyric artwork for system media controls. Anyone who sees that artwork may see the current line.
 
