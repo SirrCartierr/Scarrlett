@@ -32,6 +32,7 @@ import SwiftUI
     precondition(ranked.first?.song.lead != songs[0].song.lead && ranked.count==11)
     print("PASS album, queue click, standalone reset, exclusions, manual next, new collection and artist spacing")
     for rgb in [0xf07b70,0x686868,0xdb4552] {
+      p.select("Preview")
       var unique=Set<Int>()
       for song in songs {
         p.uri=song.uri
@@ -41,8 +42,7 @@ import SwiftUI
         p.applyArtworkTint(rgb)
         precondition(value==p.artworkTint && value != p.secondaryTint)
       }
-      print("Distinct accents",unique.count)
-      precondition(unique.count>=10)
+      precondition(unique == [rgb])
     }
     p.stop()
   }

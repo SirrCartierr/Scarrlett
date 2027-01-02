@@ -323,6 +323,15 @@ enum Detail {
     suggestTask?.cancel()
     push(.search(q))
   }
+  func knownPortrait(for id:String?)->String? {
+    guard let id,!id.isEmpty else{return nil}
+    for page in path.reversed() {
+      if case .collection(let card)=page.detail,card.kind == .artist,card.id==id,
+         let image=card.image ?? page.portrait {return image}
+      if page.artist?.id==id,let image=page.artist?.image {return image}
+    }
+    return artistHits.first{$0.id==id}?.image
+  }
   var suggestedArtists:[MusicCard] {
     guard let song=visible([Shelf("Suggestions",suggestions)],home:false).first?.cards.first else{return []}
     var artists=song.credits

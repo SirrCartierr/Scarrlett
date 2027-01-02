@@ -307,40 +307,60 @@ struct DecodedArt:Sendable {
         kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:limit,
         kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary)
     else { return nil }
-    var rgb=0xf07b70
+    var rgb=0xbfc1c5
     var secondary:Int?
-    if limit >= 320, let context=CGContext(data:nil,width:16,height:16,bitsPerComponent:8,bytesPerRow:64,
-        space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+    if limit >= 320,let space=CGColorSpace(name:CGColorSpace.sRGB),
+       let context=CGContext(data:nil,width:48,height:48,bitsPerComponent:8,bytesPerRow:192,
+          space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
        let data=context.data?.assumingMemoryBound(to:UInt8.self) {
-      context.interpolationQuality = .medium
-      context.draw(bitmap,in:CGRect(x:0,y:0,width:16,height:16))
-      var bins=Array(repeating:(w:0,r:0,g:0,b:0),count:64)
-      for i in stride(from:0,to:1024,by:4) {
-        let r=Int(data[i]),g=Int(data[i+1]),b=Int(data[i+2])
-        let hi=max(r,g,b), lo=min(r,g,b)
-        guard data[i+3]>210,hi-lo>13,hi>36,lo<229 else {continue}
-        let index=(r/64)*16+(g/64)*4+b/64
-        let weight=min(120,hi-lo)
-        let old=bins[index]
-        bins[index]=(old.w+weight,old.r+r*weight,old.g+g*weight,old.b+b*weight)
-      }
-      if let bin=bins.max(by:{$0.w<$1.w}),bin.w>0 {
-        func tint(_ v:(w:Int,r:Int,g:Int,b:Int))->Int {
-          let lo=min(v.r,v.g,v.b),hi=max(v.r,v.g,v.b)
-          let lift=v.g==lo ? 125:105
-          func tone(_ x:Int)->Int {lift+(x-lo)*(231-lift)/max(1,hi-lo)}
-          return tone(v.r)<<16 | tone(v.g)<<8 | tone(v.b)
+      context.interpolationQuality = .high
+      context.draw(bitmap,in:CGRect(x:0,y:0,width:48,height:48))
+      // Group by hue across light and dark regions. Saturation has a capped
+      // influence so a tiny logo cannot outvote the main colour of the sleeve.
+      struct Bin {
+        var count=0, r=0, g=0, b=0
+        var weight=0.0
+        mutating func add(_ red:Int,_ green:Int,_ blue:Int,_ score:Double) {
+          count+=1;r+=red;g+=green;b+=blue;weight+=score
         }
-        rgb=tint(bin)
-        // Skip neighbouring shades of the dominant hue.
-        for candidate in bins.sorted(by:{$0.w>$1.w}) where candidate.w>bin.w/18 {
-          let other=tint(candidate)
-          let distance=[0,8,16].reduce(0){sum,shift in
-            sum+abs(((rgb>>shift)&255)-((other>>shift)&255))
+        var tint:Int {
+          let high=Double(max(r,g,b))/Double(count)
+          let low=Double(min(r,g,b))/Double(count)
+          let lift=max(0,202-high)
+          // Bring dark pigments up against glass without changing hue.
+          let scale=high>0 ? 1+lift/max(high,120):1
+          let white=max(0,202-high*scale,66-low*scale)
+          func channel(_ value:Int)->Int {
+            Int(min(255,(Double(value)/Double(count)*scale+white).rounded()))
           }
-          if distance>85 {secondary=other;break}
+          return channel(r)<<16 | channel(g)<<8 | channel(b)
         }
       }
+      var bins=Array(repeating:Bin(),count:36)
+      var gray=Bin()
+      for i in stride(from:0,to:48*48*4,by:4) where data[i+3]>225 {
+        let r=Int(data[i]),g=Int(data[i+1]),b=Int(data[i+2])
+        let high=max(r,g,b), low=min(r,g,b), span=high-low
+        guard high>24,span>12,span*10>high else {gray.add(r,g,b,1);continue}
+        let sector:Double
+        if r==high {sector=Double(g-b)/Double(span)}
+        else if g==high {sector=2+Double(b-r)/Double(span)}
+        else {sector=4+Double(r-g)/Double(span)}
+        let bucket=Int(((sector+6)*6).rounded())%36
+        let weight=(0.65+min(1,Double(span)/90))*min(1,Double(high)/95)
+        bins[bucket].add(r,g,b,weight)
+      }
+      func strength(_ i:Int)->Double {
+        bins[i].weight+0.45*(bins[(i+35)%36].weight+bins[(i+1)%36].weight)
+      }
+      let ranked=bins.indices.filter{bins[$0].count>0}.sorted{strength($0)>strength($1)}
+      if let first=ranked.first, strength(first)>Double(gray.count)*0.035 {
+        rgb=bins[first].tint
+        if let other=ranked.first(where:{
+          let delta=abs($0-first)
+          return min(delta,36-delta)>=4 && strength($0)>strength(first)*0.14
+        }) {secondary=bins[other].tint}
+      } else if gray.count>0 {rgb=gray.tint}
     }
     return .init(image:bitmap,accent:rgb,secondary:secondary)
   }

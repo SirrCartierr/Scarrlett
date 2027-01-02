@@ -27,30 +27,27 @@ import UniformTypeIdentifiers
     set {artworkTint=newValue}
   }
   var secondaryTint:Int?
+  private(set) var artworkAlbum:String?
+  private(set) var hasPalette=false
+  private(set) var backgroundCover:NSImage?
+  static func albumKey(_ song:SongInfo?,id:String?)->String? {
+    if let id,!id.isEmpty {return "album."+id}
+    guard let song,!song.album.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
+    return "credit."+SongInfo.normalized(song.lead)+"|"+SongInfo.normalized(song.album)
+  }
   func applyArtworkTint(_ newValue:Int,secondary:Int?=nil) {
-    guard let id=uri ?? info?.key else {artworkTint=newValue;secondaryTint=secondary;return}
-    // Stable per recording, including tracks sharing one sleeve. Avoid process-random hashValue.
-    let seed=id.utf8.reduce(UInt32(2166136261)){ ($0 ^ UInt32($1)) &* 16777619 }
-    let unit=Double(seed % 997)/997
-    func pigment(_ rgb:Int)->(Double,Double) {
-      let c=NSColor(srgbRed:Double((rgb>>16)&255)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:1)
-      return (c.hueComponent,c.saturationComponent)
+    guard !hasPalette || artworkAlbum==nil else{return}
+    artworkTint=newValue
+    secondaryTint=secondary
+    hasPalette=true
+  }
+  func acceptCover(_ art:DecodedArt) {
+    let image=NSImage(cgImage:art.image,size:.zero)
+    if !hasPalette || artworkAlbum==nil {
+      applyArtworkTint(art.accent,secondary:art.secondary)
+      backgroundCover=image
     }
-    func color(_ hue:Double,_ saturation:Double,_ brightness:Double)->Int {
-      let c=NSColor(hue:(hue+2).truncatingRemainder(dividingBy:1),saturation:saturation,brightness:brightness,alpha:1).usingColorSpace(.sRGB)!
-      return Int(c.redComponent*255)<<16 | Int(c.greenComponent*255)<<8 | Int(c.blueComponent*255)
-    }
-    let (base,sat)=pigment(newValue)
-    let (edge,strength)=pigment(secondary ?? newValue)
-    let distance=abs(edge-base)
-    let paired=strength>0.2 && min(distance,1-distance)>0.08
-    let neutral=newValue==0xf07b70 || sat<0.12
-    let swap=paired && seed%3==0
-    let hue=neutral ? unit : (swap ? edge:base)+(unit-0.5)*0.18
-    let intensity=neutral ? 0.44:min(0.68,max(0.38,(swap ? strength:sat)*0.9))
-    artworkTint=color(hue,intensity,0.93+Double((seed>>12)%7)/100)
-    let companion=paired && !neutral ? (swap ? base:edge):hue+(seed%2==0 ? 0.16 : -0.19)
-    secondaryTint=color(companion,0.53,0.92)
+    cover=image
   }
   @ObservationIgnored private var tintFallback:Task<Void,Never>?
   let likes: Likes
@@ -430,6 +427,8 @@ import UniformTypeIdentifiers
     rememberingFX=saved != nil
     fx=saved ?? sessionFX
   }
+  var systemRate:Double {playing ? (streaming || audio is LocalDeck ? Double(speed):1):0}
+  var intendsPlayback:Bool {!fadingOut && (streaming ? wantsPlayback || waitingForRadio:playing)}
   private var speed:Float {soundspace.active ? 1:Float(min(2,max(0.5,fx.speed)))}
   private func updateFX(){
     lastRoom=soundspace.active
@@ -597,10 +596,12 @@ import UniformTypeIdentifiers
   }
   func startClock() {
     guard ticker == nil else { return }
+    SystemPlayback.shared.bind(self)
     events=PlaybackEvents(self)
     ticker = Task { [weak self] in
       while !Task.isCancelled && self != nil {
         self?.tick()
+        if let self {SystemPlayback.shared.update(self)}
         try? await Task.sleep(for: .milliseconds(self?.playing == true ? 50 : (self?.connecting == true ? 20:120)))
       }
     }
@@ -766,7 +767,7 @@ import UniformTypeIdentifiers
   }
 
   private var recordingKey:String? { uri.map { "video." + $0 } ?? info?.key }
-  private func replace(_ song:SongInfo?,videoID:String? = nil) {
+  private func replace(_ song:SongInfo?,videoID:String? = nil,albumID:String? = nil) {
     coverTask?.cancel()
     searchTask?.cancel()
     lyricsVersion = UUID()
@@ -774,14 +775,21 @@ import UniformTypeIdentifiers
     listeningID=UUID()
     cancelFade()
     selectionID=UUID()
+    let album=Self.albumKey(song,id:albumID)
+    if album==nil || album != artworkAlbum {
+      hasPalette=false
+      backgroundCover=nil
+    }
+    artworkAlbum=album
     cover = nil
+    if song==nil {artworkTint=Self.brandRed;secondaryTint=nil}
     failedDislike=nil
     tintFallback?.cancel()
     let pending=selectionID
     tintFallback=Task { [weak self] in
-      try? await Task.sleep(for:.milliseconds(550))
+      try? await Task.sleep(for:.milliseconds(1250))
       guard !Task.isCancelled,let self,selectionID==pending,cover==nil else{return}
-      applyArtworkTint(0xf07b70)
+      if !hasPalette {artworkTint=Self.brandRed;secondaryTint=nil}
     }
     time = 0
     alternatives = []
@@ -1220,8 +1228,7 @@ import UniformTypeIdentifiers
           let data = try? await artwork.load(.dataValue), !Task.isCancelled
         {
           if let art=await Task.detached(operation:{ DecodedArt.decode(data,limit:960) }).value,!Task.isCancelled {
-            applyArtworkTint(art.accent,secondary:art.secondary)
-            cover=NSImage(cgImage:art.image,size:.zero)
+            acceptCover(art)
           }
         }
       }
@@ -1394,6 +1401,7 @@ extension Player {
     reconcileHandoff()
     if waking {onNetworkReturn?()}
     asleep = !waking
+    if waking,ticker != nil {SystemPlayback.shared.woke(self)}
     guard streaming else {return}
     cancelPreparation()
     if !waking {
@@ -1527,7 +1535,7 @@ extension Player {
     smartIDs.remove(track.queueID)
     manual.remove(track)
     radio.remove(track)
-    replace(track.song,videoID:id)
+    replace(track.song,videoID:id,albumID:track.albumID)
     current = track
     restoreFX()
     error = ""
@@ -1535,7 +1543,7 @@ extension Player {
     status = "Connecting…"
     mark("metadata")
     if let art=warm?.photo {
-      applyArtworkTint(art.accent,secondary:art.secondary);cover=NSImage(cgImage:art.image,size:.zero)
+      acceptCover(art)
     }
     let selection=selectionID
     let savedCover=likes.artwork(likes.items.first(where:{$0.uri == id})?.song ?? track.song)
@@ -1544,14 +1552,15 @@ extension Player {
         guard let data=try? Data(contentsOf:savedCover) else { return nil as DecodedArt? }
         return DecodedArt.decode(data,limit:960)
       }).value,!Task.isCancelled,uri == id,selectionID == selection {
-        applyArtworkTint(art.accent,secondary:art.secondary)
-        cover=NSImage(cgImage:art.image,size:.zero)
+        acceptCover(art)
       }
-      for address in [track.image, "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"].compactMap({ $0 }) {
-        guard !Task.isCancelled, let url = URL(string:address), url.scheme == "https" else { return }
+      if cover != nil {return}
+      let portrait=browser.knownPortrait(for:track.artistID)
+      for address in [track.image, portrait, "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"].compactMap({ $0 }) {
+        guard !Task.isCancelled else {return}
+        guard let url = URL(string:address), url.scheme == "https" else {continue}
         if let art=await artwork(address),!Task.isCancelled,uri == id,selectionID == selection {
-          applyArtworkTint(art.accent,secondary:art.secondary)
-          cover=NSImage(cgImage:art.image,size:.zero)
+          acceptCover(art)
           return
         }
       }

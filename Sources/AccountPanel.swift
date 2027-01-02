@@ -65,6 +65,8 @@ struct AccountPanel: View {
   @AppStorage("resumeMode") private var resumeMode="Off"
   @AppStorage("remotePickup") private var remotePickup=false
   @AppStorage("doublePlay") private var doublePlay=false
+  @AppStorage("systemPlayback") private var systemPlayback=true
+  @AppStorage("systemLyricArt") private var systemLyricArt=false
   @AppStorage("keepAwake") private var keepAwake=false
   @AppStorage("smartCycle") private var cycle=false
   @AppStorage("mixInterval") private var interval=3
@@ -474,7 +476,7 @@ struct AccountPanel: View {
           Text("Custom").tag("custom")
         }
       }
-      Text("Follow artwork picks two colours from the cover and varies them by song.").foregroundStyle(.secondary)
+      Text("Follow artwork uses the cover colours and keeps them steady across an album.").foregroundStyle(.secondary)
       Button("Reset appearance") {look = .original;brightness=0.78;motion=true;accent=Palette.gold;p.customTint=accent;p.tintMode="art";flatBackdrop=false;seekHandle=false}
       if previousAccent >= 0 { Button("Restore Previous Accent"){accent=previousAccent;p.customTint=accent;p.tintMode="custom"} }
       ThemeEditor(look: $look, brightness: $brightness, motion: $motion, accent: Binding(get:{p.customTint},set:{value in accent=value;p.customTint=value;p.tintMode="custom"}))
@@ -490,6 +492,12 @@ struct AccountPanel: View {
       choice("On launch",$resumeMode,["Off","Restore paused","Continue"]){$0}
       if resumeMode=="Continue" {Text("Playback starts when Scarrlett is active.").font(.caption).foregroundStyle(.secondary)}
       if accounts.session != nil && resume {ListeningSwitch("Resume a synced queue when idle",isOn:$remotePickup)}
+      listeningHeading("Lock Screen & Control Centre")
+      ListeningSwitch("Show playback controls",isOn:$systemPlayback)
+      if systemPlayback {
+        ListeningSwitch("Show current lyric on artwork",isOn:$systemLyricArt)
+        Text("Anyone can see this line where macOS shows the artwork. Wake your Mac to use the controls.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      }
       listeningHeading("Queue")
       ListeningSwitch("Double-click to play",isOn:$doublePlay)
       ListeningSwitch("Add to Queue plays next",isOn:Binding(get:{!appendQueue},set:{appendQueue = !$0}))
@@ -968,7 +976,7 @@ enum SettingItem: String, CaseIterable {
     case .routing: "airpods stereo headphones mono audio output crossfeed speakers"
     case .effects: "pitch transpose speed bass boost reverb room"
     case .mini: "pill lyrics opacity extended snap"
-    case .auto: "smart shuffle interval queue balanced resume double click"
+    case .auto: "smart shuffle interval queue balanced resume double click lock screen lyrics artwork media controls control centre"
     case .sound: "volume logarithmic step fade pause"
     case .eq: "equaliser penyama bunyi preset bass treble preamp vocals"
     case .timing: "offset delay"

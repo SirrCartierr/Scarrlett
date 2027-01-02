@@ -217,7 +217,7 @@ struct CinematicBackdrop:View {
   }
 }
 
-// A small, track-specific field behind the Scarrlett controls. Only the four
+// A sleeve-coloured field behind the Scarrlett controls. Only the four
 // interior points drift, so the window edges stay pinned during playback.
 struct SleeveLights: View {
   let accent:Int
@@ -236,11 +236,10 @@ struct SleeveLights: View {
     let (h,s)=hsb(primary)
     let (other,sat)=hsb(secondary ?? primary)
     let distance=min(abs(h-other),1-abs(h-other))
-    let base=s<0.09 ? Double(seed%36)/36:h
-    let offset=0.105+Double(seed%11)/100
-    let companion=distance>0.09 && sat>0.16 ? other:base+(seed%2==0 ? offset : -offset)
+    let base=h
+    let companion=distance>0.06 && sat>0.08 ? other:base
     func tone(_ hue:Double,_ light:Double,_ saturation:Double) -> Color {
-      Color(hue:(hue+1).truncatingRemainder(dividingBy:1),saturation:saturation,brightness:light)
+      Color(hue:(hue+1).truncatingRemainder(dividingBy:1),saturation:min(saturation,(hue==base ? s:sat)*1.22),brightness:light)
     }
     let dusk=tone(base,0.17,0.69),ink=tone(companion,0.105,0.52)
     let glow=tone(base,0.89,min(0.89,max(0.48,s)))
@@ -256,8 +255,8 @@ struct SleeveLights: View {
     let phase=Double(seed%97)*0.065
     TimelineView(.animation(minimumInterval:1.0/20,paused:!moving)) { clock in
       let time=elapsed+(moving ? max(0,clock.date.timeIntervalSince(origin)):0)
-      let x=Float(sin(phase+time*0.24))*0.12
-      let y=Float(cos(phase+time*0.19))*0.13
+      let x=Float(sin(phase+time*0.11))*0.075
+      let y=Float(cos(phase+time*0.09))*0.075
       let points:[SIMD2<Float>]=[
         [0,0],[0.33,0],[0.67,0],[1,0],
         [0,0.33],[0.28+x,0.29+y],[0.69+y,0.34-x],[1,0.33],
@@ -305,7 +304,7 @@ struct Aura: View {
   private var art:NSImage? { displayed }
   private var lights:Bool { look == .original && p.info != nil && !miniature }
   private var lightSeed:Int {
-    (p.uri ?? p.info?.key ?? "").utf8.reduce(0){($0*31+Int($1))%65521}
+    (p.artworkTint & 0xf0f0f0) % 65521
   }
   var body: some View {
     GeometryReader { geo in
@@ -383,13 +382,13 @@ struct Aura: View {
         .animation(animate ? .easeInOut(duration:0.6):nil,value:p.artworkTint)
         .onReceive(NotificationCenter.default.publisher(for:ProcessInfo.thermalStateDidChangeNotification)) { _ in economise=ProcessInfo.processInfo.economise }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in economise=ProcessInfo.processInfo.economise }
-        .task(id:p.cover) {
-          if p.cover == nil && displayed != nil && p.info != nil {
+        .task(id:p.backgroundCover) {
+          if p.backgroundCover == nil && displayed != nil && p.info != nil {
             try? await Task.sleep(for:.milliseconds(1250))
           }
           if !Task.isCancelled {
-            coverDim = CoverContrast.dim(p.cover)
-            displayed=p.cover
+            coverDim = CoverContrast.dim(p.backgroundCover)
+            displayed=p.backgroundCover
           }
         }
     }.ignoresSafeArea()

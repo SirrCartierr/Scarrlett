@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 test=${1:-Audio61}
-case "$test" in main|Views61|Audio61|Sound135|Beta62|Queue63|Access64) ;; *) exit 2 ;; esac
+case "$test" in main|Views61|Audio61|Sound135|Beta62|Queue63|Access64|Playback65) ;; *) exit 2 ;; esac
 mkdir -p .build/check61 .build/glass-test
 sed '/^@main struct Scarrlett/,/^}/d' Sources/Scarrlett.swift > .build/check61/Deck-$test.swift
 files=()
