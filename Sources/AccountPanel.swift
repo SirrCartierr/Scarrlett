@@ -164,7 +164,7 @@ struct AccountPanel: View {
       } else if accounts.needsUnlock {
         Text("Your saved library is locked. Guest changes stay separate.")
         Text(SavedAccess.tip).font(.callout)
-        Button("Unlock saved account…") { accounts.unlockAccount() }.help(SavedAccess.tip)
+        Button("Unlock saved account…") { accounts.unlockAccount() }.disabled(accounts.busy).help(SavedAccess.tip)
       } else {
         Text("Take your library to another Mac").font(.headline)
         Text(

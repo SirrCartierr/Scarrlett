@@ -1,6 +1,6 @@
 // Run swift Scripts/Icon.swift from the project root. Coordinates are in a 1024 pt design grid.
 import AppKit
-let root=URL(fileURLWithPath:"Sources/Scarrlett.xcassets/AppIcon.appiconset")
+let root=URL(fileURLWithPath:"Sources/Scarrlett.xcassets/ScarrlettMonogram.appiconset")
 struct Catalog:Decodable {
   struct Slot:Decodable {let size,scale,filename:String}
   let images:[Slot]

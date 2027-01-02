@@ -165,6 +165,16 @@ enum Credential {
     guard status==errSecSuccess,let data=value as? Data else{throw StoreFailure.write}
     return try JSONDecoder().decode(CloudSession.self,from:data)
   }
+  enum Write { case silentUpdate, update, create }
+  static func writeSession(background:Bool,perform:(Write)->OSStatus)->OSStatus {
+    let status=perform(.silentUpdate)
+    guard !background else {return status}
+    switch status {
+    case errSecItemNotFound: return perform(.create)
+    case errSecInteractionNotAllowed,errSecAuthFailed: return perform(.update)
+    default: return status
+    }
+  }
   @MainActor static func save(_ session:CloudSession?, background:Bool = false)throws {
     guard let session else {
       let status=SecItemDelete(query as CFDictionary)
@@ -172,10 +182,16 @@ enum Credential {
       return
     }
     let values:[String:Any]=[kSecValueData as String:try JSONEncoder().encode(session),kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-    var status=background ? SavedAccess.update(query,values) : SecItemUpdate(query as CFDictionary,values as CFDictionary)
-    if status==errSecItemNotFound {
-      guard !background else {throw StoreFailure.write}
-      status=SecItemAdd(query.merging(values){_,v in v} as CFDictionary,nil)
+    // Probe silently. Only one foreground operation can ask for access.
+    let status=writeSession(background:background) { operation in
+      switch operation {
+      case .silentUpdate: return SavedAccess.update(query,values)
+      case .update: return SecItemUpdate(query as CFDictionary,values as CFDictionary)
+      case .create:
+        var entry=query.merging(values){_,v in v}
+        entry[kSecAttrLabel as String]="Scarrlett account"
+        return SecItemAdd(entry as CFDictionary,nil)
+      }
     }
     guard status==errSecSuccess else{throw StoreFailure.write}
   }
@@ -341,12 +357,17 @@ enum Credential {
   }
   func unlockAccount() {
     guard needsUnlock, !busy, session == nil else { return }
+    // The system dialog can pump a nested event loop. Both unlock buttons
+    // must share a single in-flight request, including during cancellation.
+    busy=true
     do {
       guard let stored = try Credential.load(interactive: true) else {
+        busy=false
         needsUnlock=false
         note="Saved account unavailable. Sign in again."
         return
       }
+      busy=false
       let next=Self.make(stored.user.id)
       guard next.library.available else {note="Couldn’t open your library.";return}
       player.library.changed=nil
@@ -357,7 +378,7 @@ enum Credential {
       needsUnlock=false
       note=""
       bind()
-    } catch { note="Account still locked. You can keep listening as a guest." }
+    } catch { busy=false; note="Account still locked. You can keep listening as a guest." }
   }
   var store:CollectionStore {player.library}
   private func bind() {

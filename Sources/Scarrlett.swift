@@ -16,8 +16,8 @@ import SwiftUI
           if accounts.needsUnlock && !accounts.showingSettings {
             HStack {
               Label("Guest mode", systemImage: "lock")
-              Text("Choose Always Allow in Keychain to remember this build.").font(.caption).foregroundStyle(.secondary)
-              Button("Unlock saved account…") { accounts.unlockAccount() }.help(SavedAccess.tip)
+              Text("Unlock your saved account to resume sync.").font(.caption).foregroundStyle(.secondary)
+              Button("Unlock saved account…") { accounts.unlockAccount() }.disabled(accounts.busy).help(SavedAccess.tip)
             }.padding(6)
           }
         }
@@ -62,7 +62,7 @@ import SwiftUI
         updates.start()
         NSApp.setActivationPolicy(.regular)
         // Use the installed artwork even when macOS retains an older icon.
-        if let url=Bundle.main.url(forResource:"AppIcon",withExtension:"icns"),
+        if let url=Bundle.main.url(forResource:"ScarrlettMonogram",withExtension:"icns"),
            let icon=NSImage(contentsOf:url) {
           NSApp.applicationIconImage=icon
           NSApp.dockTile.display()

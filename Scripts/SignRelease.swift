@@ -5,13 +5,29 @@ import Security
 // Publisher only. Keep the original signing identity so earlier installs trust upgrades.
 typealias SigningKey = Curve25519.Signing.PrivateKey
 enum SigningError: Error { case credential, mismatch, arguments, verification }
-func publisherKey(expected: String) throws -> SigningKey {
-  let query: [String:Any] = [
+// Keep the original lookup identifiers for existing publisher installations.
+// The display label is independent of the key, its access policy and the feed.
+func signingItem() -> [String:Any] {
+  [
     kSecClass as String:kSecClassGenericPassword,
     kSecAttrService as String:"https://sparkle-project.org",
-    kSecAttrAccount as String:"com.sirrcartierr.scarrlett",
-    kSecReturnData as String:true
+    kSecAttrAccount as String:"com.sirrcartierr.scarrlett"
   ]
+}
+func renameLegacyLabel() throws {
+  var query=signingItem()
+  query[kSecAttrLabel as String]="Private key for signing Sparkle updates"
+  let changes=[kSecAttrLabel as String:"Scarrlett release signing key"]
+  let status=SecItemUpdate(query as CFDictionary,changes as CFDictionary)
+  guard status==errSecSuccess else {
+    print("Label unchanged (status \(status)).")
+    throw SigningError.credential
+  }
+  print("Updated the Scarrlett signing item label.")
+}
+func publisherKey(expected: String) throws -> SigningKey {
+  var query=signingItem()
+  query[kSecReturnData as String]=true
   var item: CFTypeRef?
   guard SecItemCopyMatching(query as CFDictionary,&item)==errSecSuccess,
         let encoded=item as? Data, let seed=Data(base64Encoded:encoded), seed.count==32
@@ -50,7 +66,9 @@ func feed(_ key:SigningKey,_ zip:Data,_ version:String,_ build:String,_ notes:St
 }
 
 let args=CommandLine.arguments
-if args.count==2 && args[1]=="--test" {
+if args.count==2 && args[1]=="--rename-legacy-label" {
+  do {try renameLegacyLabel()} catch {exit(1)}
+} else if args.count==2 && args[1]=="--test" {
   let key=SigningKey()
   let data=try feed(key,Data("fixture".utf8),"1.5.7","60","A & B ]]>")
   _ = try XMLDocument(data:data,options:.nodeLoadExternalEntitiesNever)

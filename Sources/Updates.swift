@@ -80,7 +80,7 @@ struct PublishedVersion: Decodable {
     Task {
       defer { installing=false }
       let current=Bundle.main.bundleURL
-      let folder=current.deletingLastPathComponent().appendingPathComponent(".Scarrlett-"+UUID().uuidString)
+      let folder=current.deletingLastPathComponent().appendingPathComponent(".Scarrlett-"+UUID().uuidString+".noindex")
       do {
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         var cleanup=true
@@ -102,7 +102,9 @@ struct PublishedVersion: Decodable {
           cleanup=true
           throw error
         }
-        cleanup=true
+        // Termination can skip Swift defers. Remove only this successful swap's
+        // staging directory, after the replacement has launched.
+        try? FileManager.default.removeItem(at:folder)
         NSApp.terminate(nil)
       } catch {
         installError="Update failed. Check the installation location and try again."

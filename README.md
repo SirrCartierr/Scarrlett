@@ -1,16 +1,20 @@
 # Scarrlett
 
-**[1.6.2 · build 63](Update-1.6.2.md)** starts a fresh queue for individual picks, spaces out artists in recommendations and adds per-song colours to glass Settings. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
+**[1.6.3 · build 64](Update-1.6.3.md)** improves account unlocks, icon registration and update cleanup. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.6.2](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.2/Scarrlett-1.6.2.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.2.md)
+**[Download Scarrlett 1.6.3](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.3/Scarrlett-1.6.3.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.3.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.6.2 · build 63
+## What’s new in 1.6.3 · build 64
+
+Both account unlock buttons share one request. Background session saves stay silent. The red monogram now uses its own asset name, and the native updater cleans up its staging folder before quitting.
+
+## Earlier in 1.6.2 · build 63
 
 Choose a different song from Home or Search to replace the previous album and manual requests. With Autoplay enabled, recommendations follow your new pick. Choosing a track inside the queue keeps the rest of the queue intact.
 
@@ -108,7 +112,7 @@ Scarrlett buffers more of the current song and retries a silent AAC stream near 
 
 ## Highlights from 1.3.0
 
-<img src="Sources/Scarrlett.xcassets/AppIcon.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s scarlet flower">
+<img src="Sources/Scarrlett.xcassets/ScarrlettMonogram.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s red monogram">
 
 - **Settings inside the player.** Press **⌘,** for General or click your avatar for Profile. Search across sections, edit your profile and check for updates while the playback bar stays available. On narrow windows use the Settings back button to browse categories.
 - **Appearance.** Champagne highlights complement the crimson waves. Customize the accent in Appearance.
