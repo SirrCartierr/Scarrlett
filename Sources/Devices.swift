@@ -11,8 +11,8 @@ import SwiftUI
     case "toggle": p.control(.toggle)
     case "previous": p.control(.previous)
     case "next": p.control(.next)
-    case "up": p.control(.volume(min(100, p.volume + 5)))
-    case "down": p.control(.volume(max(0, p.volume - 5)))
+    case "up": p.control(.volume(min(100, p.volume + p.volumeStep)))
+    case "down": p.control(.volume(max(0, p.volume - p.volumeStep)))
     case "mute":
       if p.volume > 0 {
         volume = p.volume

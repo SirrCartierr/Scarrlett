@@ -65,6 +65,8 @@ enum Detail {
   var topSong:String?
   var local:[MusicCard]=[]
   var artist:MusicCard?
+  var portrait:String?
+  @ObservationIgnored private var portraitTask:Task<Void,Never>?
   var popular:[MusicCard]=[]
   var loaded=false
   private var request=UUID()
@@ -132,6 +134,14 @@ enum Detail {
     switch detail {
     case .all(let shelf): sections = [shelf]
     case .collection(let card):
+      portraitTask?.cancel()
+      portraitTask=Task { @MainActor [weak self] in
+        guard card.kind == .artist,card.image==nil,
+          let hits=try? await MusicAPI.shared.get(.search(card.title,.artist)),
+          !Task.isCancelled,self?.request==token else{return}
+        self?.portrait=hits.first{$0.id==card.id}?.image
+      }
+      defer {if Task.isCancelled && request==token {portraitTask?.cancel()}}
       do {
         let results = try await MusicAPI.shared.get(.collection(card.id),parent:card)
         if Task.isCancelled { return }
@@ -206,6 +216,7 @@ enum Detail {
   var query = ""
   var showingSuggestions = false
   var suggestions = [MusicCard]()
+  private var artistHits = [MusicCard]()
   var suggesting = false
   var suggestionFailed = false
   let defaults:UserDefaults
@@ -318,11 +329,13 @@ enum Detail {
     if artists.isEmpty, let track=song.track,let id=track.artistID,!track.song.lead.isEmpty {
       artists=[MusicCard(id:id,kind:.artist,title:track.song.lead,subtitle:"Artist",image:nil)]
     }
+    artists=artists.map { credit in artistHits.first{$0.id==credit.id && $0.image != nil} ?? credit }
     return visible([Shelf("Artists",artists)],home:false).first?.cards ?? []
   }
   func suggest() {
     suggestTask?.cancel()
     let text = term
+    artistHits=[]
     suggestions = []
     suggesting = !text.isEmpty
     suggestionFailed = false
@@ -334,6 +347,12 @@ enum Detail {
         let hits = try await MusicAPI.shared.get(.search(text,.song))
         guard !Task.isCancelled, term == text else { return }
         suggestions = Array(Page.ranked(hits,query:text).prefix(5))
+        suggesting=false
+        if suggestedArtists.contains(where:{$0.image==nil}),
+           let matches=try? await MusicAPI.shared.get(.search(text,.artist)),!Task.isCancelled,term==text {
+          artistHits=matches
+        }
+        return
       } catch {
         if Task.isCancelled { return }
         suggestionFailed = true

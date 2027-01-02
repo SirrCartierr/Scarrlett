@@ -119,7 +119,8 @@ struct Transport: View {
   var body: some View {
     HStack(spacing: mini ? 14 : 18) {
       if !mini {
-        Button("Shuffle", systemImage: "shuffle") { p.control(.shuffle(!p.shuffle)) }
+        Button(p.smartMix && p.streaming ? "Smart Shuffle":"Shuffle", systemImage: "shuffle") { p.cycleShuffle() }
+          .overlay(alignment:.topTrailing){if p.streaming && p.smartMix {Image(systemName:"sparkles").font(.system(size:9)).offset(x:6,y:-6).allowsHitTesting(false)}}
           .disabled(p.source == "Preview").frame(width: 24).opacity(p.shuffle ? 1 : 0.8).help(
             "Shuffle"
           ).background {
@@ -562,7 +563,46 @@ struct PlayBar: View {
   }
 }
 
+@MainActor enum OutputPins {
+  static func uid(_ device:AudioDeviceID)->String? {
+    var address=AudioObjectPropertyAddress(mSelector:kAudioDevicePropertyDeviceUID,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
+    var value:Unmanaged<CFString>?
+    var size=UInt32(MemoryLayout.size(ofValue:value))
+    guard AudioObjectGetPropertyData(device,&address,0,nil,&size,&value)==0,let value else{return nil}
+    return value.takeRetainedValue() as String
+  }
+  static func toggle(_ d:UserDefaults) {
+    let system=AudioObjectID(kAudioObjectSystemObject)
+    var key=AudioObjectPropertyAddress(mSelector:kAudioHardwarePropertyDefaultOutputDevice,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
+    var current:AudioDeviceID=0
+    var size:UInt32=4
+    guard AudioObjectGetPropertyData(system,&key,0,nil,&size,&current)==0,
+          let a=d.string(forKey:"outputA"),let b=d.string(forKey:"outputB"),a != b,!a.isEmpty,!b.isEmpty else {NSSound.beep();return}
+    let target=uid(current)==a ? b:a
+    var property=key
+    property.mSelector=kAudioHardwarePropertyDevices
+    guard AudioObjectGetPropertyDataSize(system,&property,0,nil,&size)==0,size>0 else{return}
+    var ids=[AudioDeviceID](repeating:0,count:Int(size)/4)
+    guard AudioObjectGetPropertyData(system,&property,0,nil,&size,&ids)==0,
+      var id=ids.first(where:{uid($0)==target}),
+      AudioObjectSetPropertyData(system,&key,0,nil,4,&id)==0 else{NSSound.beep();return}
+  }
+}
+
 struct OutputList: View {
+  @AppStorage("outputA") private var first=""
+  @AppStorage("outputB") private var second=""
+  private func pin(_ title:String,_ value:Binding<String>)->some View {
+    Picker(title,selection:value) {
+      Text("None").tag("")
+      if !value.wrappedValue.isEmpty && !devices.keys.contains(where:{OutputPins.uid($0)==value.wrappedValue}) {
+        Text("Disconnected").tag(value.wrappedValue)
+      }
+      ForEach(devices.keys.sorted(),id:\.self){id in
+        if let uid=OutputPins.uid(id){Text(devices[id] ?? "Output").tag(uid)}
+      }
+    }
+  }
   let p: Player
   @State private var devices = [AudioDeviceID: String]()
   @State private var selected: AudioDeviceID = 0
@@ -608,6 +648,7 @@ struct OutputList: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
+      DisclosureGroup("Speed and effects"){ListeningEffectsPanel(p:p)}
       Text("Mac audio output").font(.headline)
       Text("Changes the default output for this Mac.").font(.caption).foregroundStyle(.secondary)
       ForEach(devices.keys.sorted(), id: \.self) { id in
@@ -623,6 +664,11 @@ struct OutputList: View {
             if selected == id { Image(systemName: "checkmark") }
           }.contentShape(Rectangle())
         }.buttonStyle(.plain)
+      }
+      DisclosureGroup("Pinned outputs · ⌥⌘O") {
+        pin("A",$first)
+        pin("B",$second)
+        Button("Switch Mac output"){OutputPins.toggle(p.library.defaults);refresh()}.disabled(first.isEmpty || second.isEmpty || first==second)
       }
       if failure { Text("Couldn’t change the Mac output.").foregroundStyle(.orange) }
     }.labelStyle(.titleOnly).font(.body).padding(18).frame(width: 290)

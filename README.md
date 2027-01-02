@@ -1,14 +1,20 @@
 # Scarrlett
 
+**[1.6.1 · build 62](Update-1.6.1.md)** adds a ten-band equalizer, playback effects, queue controls and two mini player layouts. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
+
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.5.7](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.5.7/Scarrlett-1.5.7.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.5.7.md)
+**[Download Scarrlett 1.6.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.1/Scarrlett-1.6.1.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.1.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.5.7 · build 60
+## What’s new in 1.6.1 · build 62
+
+Adjust ten EQ bands, save a preset for a song, and use speed, reverb and crossfade with local tracks. Choose a compact pill or card for Mini Player. Artist portraits now load from search suggestions, and Escape returns from Settings.
+
+## Earlier in 1.5.7 · build 60
 
 A red handwritten Home button, artwork-inspired colour gradients and a native signed updater. From 1.5.2 or later, choose Scarrlett → Check for Updates… to install and relaunch.
 

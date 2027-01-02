@@ -325,6 +325,7 @@ enum Credential {
     guest=local;player=local
     if preview != nil {return}
     defer {
+      if !needsUnlock {player.resumeOnLaunch()}
       if let tab=Destination(rawValue:store.defaults.string(forKey:"startup") ?? "Home"){
         player.browser.select(tab)
       }
@@ -424,6 +425,7 @@ enum Credential {
           if page.changes.isEmpty && page.conflicts.isEmpty && !sent.isEmpty {throw StoreFailure.invalid}
         }
         player.restoreLibrary()
+        player.pickupRemote()
         let defaults=db.defaults
         let change=ProfileRequest(defaults)
         let data=try await Cloud.request("/rest/v1/rpc/scarrlett_profile_v1",body:JSONEncoder().encode(change),token:auth.access_token)

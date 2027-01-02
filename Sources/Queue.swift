@@ -11,6 +11,8 @@ struct TrackQueue {
   private(set) var items = [LikedTrack]()
   // Explicit requests form a stable prefix until the listener drags a row.
   private var requests = Set<String>()
+  var balanced=false
+  var explicit:[LikedTrack] { items.filter{requests.contains($0.queueID)} }
   var shuffled = false {
     didSet {
       guard oldValue != shuffled else { return }
@@ -22,9 +24,19 @@ struct TrackQueue {
     let start = items.prefix { requests.contains($0.queueID) }.count
     guard items.count - start > 1 else { return }
     items[start...].shuffle()
+    if balanced {
+      for i in (start+1)..<items.count {
+        let last=items[i-1].song
+        let end=min(items.count,i+32)
+        if let j=(i..<end).first(where:{items[$0].song.lead != last.lead && (last.album.isEmpty || items[$0].song.album != last.album)}) {
+          items.swapAt(i,j)
+        }
+      }
+      return
+    }
     if items.map(\.queueID) == original.map(\.queueID) { items.swapAt(start,start+1) }
   }
-  mutating func weave(_ pool:[LikedTrack],existing:inout Set<String>) {
+  mutating func weave(_ pool:[LikedTrack],existing:inout Set<String>,interval:Int=3) {
     existing.formIntersection(items.map(\.queueID))
     guard existing.isEmpty else {return}
     var seen=Set(items.map(\.matchKey))
@@ -33,7 +45,7 @@ struct TrackQueue {
     var result=[LikedTrack]()
     for item in items {
       result.append(item); count+=1
-      if count>=3,let song=pending.popFirst() {
+      if count>=interval,let song=pending.popFirst() {
         result.append(song);existing.insert(song.queueID);count=0
       }
     }
@@ -48,11 +60,12 @@ struct TrackQueue {
     items = original
     if shuffled { randomize() }
   }
-  mutating func request(_ track: LikedTrack, first: Bool) {
+  mutating func request(_ track: LikedTrack, first: Bool,append:Bool=false) {
     if !first && requests.contains(track.queueID) { return }
     remove(track)
     func position(_ list:[LikedTrack])->Int {
       if first {return 0}
+      if append {return list.count}
       return (list.lastIndex{requests.contains($0.queueID)} ?? -1)+1
     }
     let saved=position(original), visible=position(items)
@@ -107,7 +120,7 @@ extension Player {
     guard item.queueID != uri else { return }
     smartIDs.remove(item.queueID)
     radio.remove(item)
-    manual.request(item,first:first)
+    manual.request(item,first:first,append:library.defaults.bool(forKey:"appendQueue"))
     if waitingForRadio { nextStream() } else { prepareNext(); if smartMix {fillRadio()} }
   }
   func removeQueued(_ item:LikedTrack) {
@@ -146,7 +159,9 @@ extension Player {
     if soundspace.request("play",item:first) {return}
     guard let i = songs.firstIndex(where:{ $0.queueID == first.queueID }) else { return }
     smartIDs.removeAll()
+    let kept=library.defaults.bool(forKey:"keepRequests") ? manual.explicit.filter{$0.queueID != first.queueID}:[]
     manual.replace(Array(songs.dropFirst(i+1)).filter { $0.queueID != first.queueID })
+    for item in kept {manual.request(item,first:false)}
     playStream(first)
   }
   func rememberPlay(_ item:LikedTrack) {
@@ -163,9 +178,10 @@ extension Player {
     waitingForRadio = false
     radioMessage = ""
   }
+  var mixInterval:Int {max(1,min(10,library.defaults.object(forKey:"mixInterval") as? Int ?? 3))}
   func fillRadio() {
     guard !soundspace.following else{return}
-    guard streaming, !loop, (smartMix && upcoming.count>=3 && smartIDs.isEmpty) || (autoplay && upcoming.count <= 1 && suggested.count <= 2),
+    guard streaming, !loop, (smartMix && upcoming.count>=mixInterval && smartIDs.isEmpty) || (autoplay && upcoming.count <= 1 && suggested.count <= 2),
           radioTask == nil, let id = uri, let seed = current else { return }
     radioMessage = "Finding similar songs…"
     radioTask = Task {
@@ -201,7 +217,7 @@ extension Player {
       guard !Task.isCancelled, uri == id, autoplay || smartMix, !loop else { return }
       var additions = Array(candidates(results).prefix(30))
       if smartMix && smartIDs.isEmpty {
-        manual.weave(additions,existing:&smartIDs)
+        manual.weave(additions,existing:&smartIDs,interval:mixInterval)
         additions.removeAll{smartIDs.contains($0.queueID)}
         prepareNext()
       }

@@ -48,11 +48,18 @@ struct SongCell:View {
   var context = [LikedTrack]()
   var condensed = false
   var browse: (() -> Void)?
+  @AppStorage("doublePlay") private var doublePlay=false
+
   @State private var hover = false
   var body:some View {
     HStack(spacing:8) {
       Button {
         if let browse {browse();return}
+        if doublePlay,let event=NSApp.currentEvent,event.type == .leftMouseUp,event.clickCount<2 {
+          p.highlightedSong=card.id
+          return
+        }
+        p.highlightedSong=nil
         if let t = card.track, !context.isEmpty { p.browser.play(context,at:t,player:p) }
         else { p.browser.open(card,player:p) }
       } label: {
@@ -73,7 +80,7 @@ struct SongCell:View {
           }
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).help((browse==nil ? "Play ":"Select ") + card.title)
-      if browse != nil {
+      if browse != nil || doublePlay {
         Button("Play "+card.title,systemImage:"play.fill"){
           if let track=card.track,!context.isEmpty {p.browser.play(context,at:track,player:p)}
           else {p.browser.open(card,player:p)}
@@ -84,7 +91,7 @@ struct SongCell:View {
           Image(systemName:"ellipsis").frame(width:22,height:26)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(hover ? 1:0.65).help("Song options")
       }
-    }.padding(6).background(.white.opacity(hover ? 0.13 : 0),in:.rect(cornerRadius:12))
+    }.padding(6).background(.white.opacity(hover || (doublePlay && p.highlightedSong==card.id) ? 0.13 : 0),in:.rect(cornerRadius:12))
       .contentShape(Rectangle()).onHover { hover = $0 }
       .animation(.easeOut(duration:0.16),value:hover)
       .contextMenu { if let t = card.track { AddActions(p:p,track:t) } }
@@ -489,8 +496,8 @@ struct DetailView:View {
     VStack(alignment:.leading,spacing:14) {
       HStack(spacing:13) {
         Button("Back",systemImage:"chevron.left") { p.browser.back() }.labelStyle(.iconOnly).buttonStyle(.glass)
-        if case .collection(let card) = page.detail, card.image != nil {
-          CoverThumb(path:card.image,size:82,round:card.kind == .artist)
+        if case .collection(let card) = page.detail, let photo=card.image ?? page.portrait {
+          CoverThumb(path:photo,size:82,round:card.kind == .artist)
         }
         if covers, page.isSearch, (selection ?? page.sections.first?.cards.first?.kind) == .song, let artist=page.artist {
           Button { p.browser.open(artist,player:p) } label:{
@@ -617,7 +624,7 @@ struct Suggestions:View {
                   d.open(artist,player:p)
                 } label:{
                   HStack(spacing:8) {
-                    Image(systemName:"person.crop.circle.fill").font(.title2)
+                    if let path=artist.image {CoverThumb(path:path,size:32,round:true)} else {Image(systemName:"person.crop.circle.fill").font(.title2)}
                     VStack(alignment:.leading,spacing:1) {
                       Text(artist.title).font(.headline)
                       Text("View Artist").font(.caption).foregroundStyle(.secondary)

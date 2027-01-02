@@ -76,6 +76,11 @@ struct AudioSource: Sendable {
   let url: URL
   let length: Int
   let duration: Double
+  var averageKbps:Int? {
+    guard duration.isFinite,duration>0 else{return nil}
+    let rate=Double(length)*0.008/duration
+    return (1...5000).contains(rate) ? Int(rate.rounded()):nil
+  }
   // Inject the exact same range protocol for deterministic, offline tests.
   var readRange: (@Sendable (Range<Int>) async throws -> Data)? = nil
 }
@@ -212,6 +217,7 @@ actor MusicStreams {
 // while opening an M4A. Each block is shared between requests and seeks.
 @MainActor final class AudioRanges: NSObject, @preconcurrency AVAssetResourceLoaderDelegate {
   private let source: AudioSource
+  var averageKbps:Int? {source.averageKbps}
   private let first = 128 * 1024
   private let block = 256 * 1024
   private var pending = [ObjectIdentifier:Task<Void,Never>]()

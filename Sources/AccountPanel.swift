@@ -12,6 +12,12 @@ struct AccountPanel: View {
   private var p: Player { accounts.player }
   private var db: CollectionStore { accounts.store }
   private func dismiss() { accounts.closeSettings() }
+  private func escapeSettings() {
+    if accounts.editingProfile {dismiss()}
+    else if !query.isEmpty {query="";searching=false}
+    else if compactWidth && !accounts.compactList {accounts.compactList=true}
+    else {dismiss()}
+  }
   @Environment(\.openWindow) private var openWindow
   @State private var retry = 0
   @AppStorage("previousAccent") private var previousAccent = -1
@@ -45,6 +51,30 @@ struct AccountPanel: View {
   @AppStorage("normalize") private var normalize = false
   @AppStorage("pinMain") private var pinMain = false
   @AppStorage("allSpaces") private var allSpaces = false
+  @AppStorage("mono") private var mono=false
+  @AppStorage("crossfeed") private var crossfeed=0
+  @AppStorage("balance") private var balance=0.0
+  @AppStorage("miniSnap") private var snap=false
+  @AppStorage("miniScroll") private var scrollMode="Volume"
+  @State private var showOutputs=false
+  @AppStorage("volumeStep") private var volumeStep=5
+  @AppStorage("logVolume") private var logVolume=false
+  @AppStorage("skipTail") private var skipTail=false
+  @AppStorage("fadeToggle") private var fadeToggle=false
+  @AppStorage("pauseMs") private var pauseMs=200
+  @AppStorage("resumeMode") private var resumeMode="Off"
+  @AppStorage("remotePickup") private var remotePickup=false
+  @AppStorage("doublePlay") private var doublePlay=false
+  @AppStorage("keepAwake") private var keepAwake=false
+  @AppStorage("smartCycle") private var cycle=false
+  @AppStorage("mixInterval") private var interval=3
+  @AppStorage("balancedQueue") private var balanced=false
+  @AppStorage("appendQueue") private var appendQueue=false
+  @AppStorage("keepRequests") private var keepRequests=false
+  @AppStorage("miniDesign") private var miniDesign="Classic"
+  @AppStorage("miniOpacity") private var miniOpacity=1.0
+  @AppStorage("miniExtended") private var extended=false
+  @AppStorage("miniHide") private var hideMini=true
   @AppStorage("autoMini") private var autoMini=false
   @AppStorage("miniReading") private var miniReading="Original"
   @AppStorage("skipDisliked") private var skipDisliked=false
@@ -446,23 +476,38 @@ struct AccountPanel: View {
       Slider(value: $miniWidth, in: 460...720, step: 10) { Text("Width · \(Int(miniWidth)) pt") }
     case .floating:
       settingSwitch(item, $floating)
-      Button("Reset mini player"){miniWidth=490;floating=true;allSpaces=false;nextLyric=false;autoMini=false;miniReading="Original"}
+      Button("Reset mini player"){miniWidth=490;floating=true;allSpaces=false;nextLyric=false;autoMini=false;miniReading="Original";miniDesign="Classic";miniOpacity=1;extended=false;hideMini=true;snap=false;scrollMode="Volume"}
     case .auto:
       settingSwitch(item,$player.autoplay)
-      Toggle("Smart shuffle · suggest after three songs",isOn:$player.smartMix)
+      choice("Streaming queue at launch",$resumeMode,["Off","Restore paused","Continue"]){$0}
+      Text("Continue starts playback only if the app is active.").font(.caption).foregroundStyle(.secondary)
+      if accounts.session != nil && resume {Toggle("Pick up a synced queue when idle",isOn:$remotePickup)}
+      Toggle("Double-click song rows to play",isOn:$doublePlay)
+      Toggle("Include Smart Shuffle in the shuffle button",isOn:$cycle).onChange(of:cycle){if !cycle {p.smartMix=false}}
+      Toggle("Smart shuffle",isOn:$player.smartMix)
+      Stepper("Suggest after \(interval) songs",value:$interval,in:1...10).disabled(!p.smartMix).onChange(of:interval){p.refreshSmartMix()}
+      Toggle("Balance artists and albums when shuffling",isOn:$balanced)
+      Toggle("Add to Queue plays next",isOn:Binding(get:{!appendQueue},set:{appendQueue = !$0}))
+      Toggle("Keep requests when starting a collection",isOn:$keepRequests)
       Toggle("Skip after a saved dislike",isOn:$skipDisliked)
       Toggle("Waveform for local files",isOn:$waveform)
       DiscoveryPreferences(browser:p.browser)
-    case .gapless: settingSwitch(item, $gapless).onChange(of: gapless) { p.resetTransitions() }
+    case .gapless:
+      Toggle("Keep display awake during playback",isOn:$keepAwake).onChange(of:keepAwake){p.manageDisplay()}
+      settingSwitch(item, $gapless).onChange(of: gapless) { p.resetTransitions() }
     case .fade:
-      Slider(value: $fade, in: 0...10, step: 1) { Text("Crossfade · \(Int(fade)) s") }.onChange(
+      Toggle("Skip silent endings · AAC streams",isOn:$skipTail)
+      Text("Skips sustained silence near the end. Hidden tracks may be missed.").font(.caption).foregroundStyle(.secondary)
+      Slider(value: $fade, in: 0...12, step: 1) { Text("Crossfade · \(Int(fade)) s") }.onChange(
         of: fade
       ) { p.resetTransitions() }
+    case .effects: ListeningEffectsPanel(p:p)
     case .quality:
+      if let format=p.formatLabel {Text(format).font(.caption)}
       Toggle("Prefer streaming effects over continuous playback",isOn:$preferStreamEffects)
         .onChange(of:preferStreamEffects){p.resetTransitions()}
       Text("Applies to the next song. Continuous playback prefers HLS. Choose effects for streaming EQ, volume boost and normalization.").font(.caption).foregroundStyle(.secondary)
-      choice("Streaming quality", $quality, ["Best available", "Data saver"]) { $0 }.onChange(
+      choice("Streaming quality", $quality, ["Best available","Standard","Data saver"]) { $0 }.onChange(
         of: quality
       ) { p.resetTransitions() }
     case .normalize: settingSwitch(item, $normalize).onChange(of: normalize) { p.applyEffects() }
@@ -474,16 +519,9 @@ struct AccountPanel: View {
     case .levels:
       StreamLevels(p:p)
     case .eq:
-      Text("Equalizer").font(.headline)
-      equalizer("Bass", $bass)
-      equalizer("Midrange", $mid)
-      equalizer("Treble", $treble)
-      HStack {
-        Button("Flat") {bass=0;mid=0;treble=0}
-        Button("Warm") {bass=3;mid=1;treble = -2}
-        Button("Vocals") {bass = -2;mid=3;treble=1}
-        Button("Bright") {bass = -1;mid=0;treble=3}
-      }
+      if p.playingHLS {Text("This HLS stream bypasses the equalizer.").foregroundStyle(.secondary)}
+      if p.source=="Local" && p.audio != nil && !(p.audio is LocalDeck) {Text("Basic playback is active. Audio processing is unavailable for this file.").foregroundStyle(.secondary)}
+      TenBandPanel(p:p).id(p.eqKey).disabled(eqDisabled)
     case .identity: profile
     case .listens,.remote,.presence: ConnectionsView(p:p,item:item)
     case .sync:
@@ -502,9 +540,31 @@ struct AccountPanel: View {
       choice("Style", $look, Look.allCases) { $0 == .soft ? "Soft" : $0.rawValue }
     case .light: Slider(value: $brightness, in: 0.3...1) { Text("Brightness") }
     case .waves: settingSwitch(item, $motion)
-    case .mini: Button("Open Mini Player") { openWindow(id: "mini") }
+    case .mini:
+      choice("Mini player",$miniDesign,["Classic","Pill","Lyrics"]){$0}
+      Slider(value:$miniOpacity,in:0.1...1){Text("Background · \(Int(miniOpacity*100))%")}
+      Toggle("Snap to screen edges after dragging",isOn:$snap)
+      choice("Scroll action",$scrollMode,["Volume","Seek","Track","Off"]){$0}
+      if miniDesign=="Pill" {Toggle("Keep pill extended",isOn:$extended)}
+      if miniDesign != "Classic" {Toggle("Auto-hide controls",isOn:$hideMini)}
+      Button("Open Mini Player") { openWindow(id: "mini") }
     case .time: settingSwitch(item, $remaining)
+    case .routing:
+      Button("Mac audio output…"){showOutputs=true}.popover(isPresented:$showOutputs){OutputList(p:p)}
+      Toggle("Mono · AAC streams",isOn:$mono).onChange(of:mono){p.applyEffects()}
+      choice("Headphone crossfeed · AAC",$crossfeed,[0,1,2,3]){["Off","Light","Medium","Strong"][$0]}.disabled(mono).onChange(of:crossfeed){p.applyEffects()}
+      HStack {
+        Text("L")
+        Slider(value:$balance,in:-100...100,step:1).accessibilityLabel("Balance").onChange(of:balance){p.applyEffects()}
+        Text("R")
+        Button("Centre"){balance=0}
+      }
+      Text("Balance applies to local files and AAC. HLS bypasses these controls.").font(.caption).foregroundStyle(.secondary)
     case .sound:
+      Toggle("Fade when pausing and resuming",isOn:$fadeToggle)
+      if fadeToggle {Stepper("Fade · \(pauseMs) ms",value:$pauseMs,in:100...500,step:25)}
+      Toggle("Logarithmic volume",isOn:Binding(get:{logVolume},set:{p.switchCurve($0)}))
+      Stepper("Volume step · \(volumeStep)%",value:$volumeStep,in:1...20)
       Slider(
         value: Binding(get: { Double(p.volume) }, set: { p.control(.volume(Int($0.rounded()))) }),
         in: 0...100
@@ -710,12 +770,13 @@ struct AccountPanel: View {
         searching = true
         return .handled
       }
-      .onExitCommand {
-        if accounts.editingProfile {dismiss()}
-        else if !query.isEmpty { query = "";searching=false }
-        else if compactWidth && !accounts.compactList {accounts.compactList=true}
-        else {dismiss()}
+      .background {
+        if !accounts.editingProfile {
+          Button("Back in settings",action:escapeSettings)
+            .keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+        }
       }
+      .onExitCommand(perform:escapeSettings)
       .onChange(of: db.owner, initial: true) {
         history = db.defaults.bool(forKey: "syncHistory")
         resume = db.defaults.bool(forKey: "syncResume")
@@ -746,6 +807,7 @@ enum SettingsPage: String, CaseIterable {
   case mini = "Mini Player"
   case playback = "Playback"
   case sound = "Sound"
+  case equalizer = "Equalizer"
   case lyrics = "Lyrics"
   var group: String {
     switch self {
@@ -768,6 +830,7 @@ enum SettingsPage: String, CaseIterable {
     case .appearance: "paintpalette"
     case .mini: "pip"
     case .playback: "play"
+    case .equalizer: "slider.vertical.3"
     case .sound: "speaker.wave.2"
     case .lyrics: "music.mic"
     }
@@ -784,8 +847,9 @@ enum SettingsPage: String, CaseIterable {
     case .shortcuts: [.keys]
     case .appearance: [.style, .theme, .light, .waves, .flatBackdrop, .seekHandle]
     case .mini: [.mini, .size, .allSpaces, .nextLyric, .floating]
-    case .playback: [.time, .auto, .gapless, .fade]
-    case .sound: [.sound, .levels, .streamNormalize, .boost, .quality, .normalize, .eqDisabled, .eq]
+    case .playback: [.time, .auto, .gapless, .fade,.effects]
+    case .sound: [.sound,.routing, .levels, .streamNormalize, .boost, .quality, .normalize]
+    case .equalizer: [.eqDisabled,.eq]
     case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .providers]
     }
   }
@@ -798,6 +862,7 @@ enum SettingItem: String, CaseIterable {
   case seekHandle = "Always show seek handle"
   case flatBackdrop = "Solid black background"
   case eqDisabled = "Bypass equalizer"
+  case routing = "Output and balance"
   case levels = "Stream levels"
   case boost = "Stream volume boost"
   case streamNormalize = "Normalize streaming audio"
@@ -816,6 +881,7 @@ enum SettingItem: String, CaseIterable {
   case size = "Mini player width"
   case floating = "Always on top"
   case auto = "Autoplay recommendations"
+  case effects = "Speed and effects"
   case gapless = "Gapless playback"
   case fade = "Crossfade"
   case quality = "Streaming quality"
@@ -851,7 +917,7 @@ enum SettingItem: String, CaseIterable {
     case .streamNormalize: "Gently balances quiet and loud passages in YouTube Music AAC streams."
     case .boost: "Adds up to 6 dB to AAC streams with soft peak limiting. Start at a low listening volume."
     case .levels: "YouTube Music before and after effects, in dBFS RMS, before the volume slider."
-    case .eqDisabled: "Bypass bass, midrange and treble for local files and YouTube Music AAC streams."
+    case .eqDisabled: "Local files and compatible AAC streams. HLS bypasses processing. For AAC, choose streaming effects under Sound."
     case .language: "Applies to navigation and common controls. Some text remains in English."
     case .online:
       "Enabled providers receive track metadata for this song and up to two upcoming tracks. YouTube Music and Unison use the video ID. Better Lyrics and QQ can require service authorization."
@@ -877,7 +943,12 @@ enum SettingItem: String, CaseIterable {
     case .trims: "offset trim word line sync"
     case .providers: "priority order provider "+LyricSource.allCases.map(\.title).joined(separator:" ")
     case .editor: "karaoke lirik"
-    case .eq: "equaliser penyama bunyi preset"
+    case .routing: "airpods stereo headphones mono audio output crossfeed speakers"
+    case .effects: "pitch transpose speed bass boost reverb room"
+    case .mini: "pill lyrics opacity extended snap"
+    case .auto: "smart shuffle interval queue balanced resume double click"
+    case .sound: "volume logarithmic step fade pause"
+    case .eq: "equaliser penyama bunyi preset bass treble preamp vocals"
     case .timing: "offset delay"
     default: ""
     }
@@ -1497,5 +1568,160 @@ private struct DiscoveryPreferences:View {
         }
       }
     }
+  }
+}
+
+private struct TenBandPanel:View {
+  let p:Player
+  @State private var bands=[Int](repeating:0,count:10)
+  @State private var name=""
+  @State private var saved=[String:[Int]]()
+  @AppStorage("allowPeakBoost") private var allow=false
+  @AppStorage("preamp10") private var pre=0
+  @State private var remember=false
+  private var defaults:UserDefaults {p.library.defaults}
+  @State private var renameFrom:String?
+  private var cleanName:String {name.trimmingCharacters(in:.whitespacesAndNewlines)}
+  private let presets:[String:[Int]]=[
+    "Flat":[0,0,0,0,0,0,0,0,0,0],
+    "Scarrlett Signature":[3,4,2,0,-1,0,2,1,1,2],
+    "Bass Boost":[5,6,4,2,0,0,0,0,0,0],
+    "Deep Bass":[7,5,2,0,-1,0,0,0,0,0],
+    "Bass Reduction":[-6,-5,-4,-2,0,0,0,0,0,0],
+    "Vocal Clarity":[-3,-2,-1,0,1,2,3,2,1,0],
+    "Acoustic":[1,2,1,0,1,1,2,3,2,1],
+    "R&B":[4,5,3,1,-1,1,2,1,2,2],
+    "Hip-Hop":[5,6,4,1,0,1,2,0,2,3],
+    "Pop":[1,2,1,0,1,2,3,2,1,1],
+    "Rock":[3,3,1,-1,-2,0,2,3,3,2],
+    "Jazz":[2,2,1,1,-1,0,1,2,2,3],
+    "Classical":[1,1,0,0,0,0,1,1,2,2],
+    "Electronic":[4,4,2,0,-2,-1,1,2,3,4],
+    "Dance":[4,5,3,0,-1,0,1,2,3,2],
+    "Treble Boost":[0,0,0,0,0,1,2,3,4,5],
+    "Warm":[2,3,2,2,1,0,0,-1,-2,-2],
+    "Night Listening":[-4,-3,-2,0,1,2,1,0,-2,-3],
+    "Spoken Word":[-5,-4,-2,0,1,3,3,1,0,-2]]
+  private func applyHeadroom(){
+    // Start the ten-band path only when a legacy user edits the preamp.
+    if ToneCurve(defaults,key:p.eqKey).bands.isEmpty {apply(bands)}
+    else {p.applyEffects()}
+  }
+  func apply(_ values:[Int]){
+    guard values.count==10 else{return}
+    bands=values
+    defaults.set(values,forKey:remember ? p.eqKey.map{"trackEQ."+$0} ?? "eq10":"eq10")
+    p.applyEffects()
+  }
+  var body:some View {
+    VStack(spacing:12){
+      HStack {
+        Menu(presets.first{$0.value==bands}?.key ?? "Custom"){
+          ForEach(presets.keys.sorted(),id:\.self){key in Button(key){apply(presets[key]!)}}
+          Divider()
+          ForEach(saved.keys.sorted(),id:\.self){key in
+            Menu(key){
+              Button("Load"){if let curve=saved[key]{apply(curve);name=key;renameFrom=nil}}
+              Button("Rename…"){renameFrom=key;name=key}
+              Button("Delete",role:.destructive){if renameFrom==key {renameFrom=nil};saved[key]=nil;defaults.set(saved,forKey:"savedEQ")}
+            }
+          }
+        }
+        Button("Reset"){apply(Array(repeating:0,count:10));pre=0}
+      }
+      if let key=p.eqKey {
+        Toggle("Remember bands for this song",isOn:Binding(get:{remember},set:{on in
+          remember=on
+          if on {apply(bands)} else {
+            defaults.removeObject(forKey:"trackEQ."+key)
+            loadBands()
+            p.applyEffects()
+          }
+        }))
+      }
+      HStack(spacing:0) {
+        ForEach(0..<10,id:\.self){i in
+          let hz=["31","62","125","250","500","1k","2k","4k","8k","16k"][i]
+          VStack(spacing:6){
+            Button(String(bands[i])){bands[i]=0;apply(bands)}.buttonStyle(.plain).help("Reset band")
+            Slider(value:Binding(get:{Double(bands[i])},set:{bands[i]=Int($0);apply(bands)}),in:-12...12,step:1)
+              .frame(width:152).rotationEffect(.degrees(-90)).frame(width:22,height:154)
+              .accessibilityLabel(hz+" Hz").accessibilityValue("\(bands[i]) dB")
+              .onTapGesture(count:2){bands[i]=0;apply(bands)}
+            Text(hz)
+          }.frame(maxWidth:.infinity)
+        }
+      }.font(.caption.monospacedDigit())
+      .background{
+        Canvas {ctx,size in
+          let mid=size.height/2
+          var line=Path()
+          line.move(to:CGPoint(x:0,y:mid));line.addLine(to:CGPoint(x:size.width,y:mid))
+          ctx.stroke(line,with:.color(.white.opacity(0.15)),lineWidth:1)
+          var path=Path()
+          for i in bands.indices {
+            let point=CGPoint(x:(Double(i)+0.5)*size.width/10,y:mid-Double(bands[i])*5.6)
+            if i==0 {path.move(to:point)} else {path.addLine(to:point)}
+          }
+          ctx.stroke(path,with:.color(Color(rgb:p.accent)),lineWidth:2)
+        }.allowsHitTesting(false)
+      }
+      Text("Frequency (Hz) · Gain −12 to +12 dB").font(.caption).foregroundStyle(.secondary)
+      Stepper("Preamp · \(pre) dB",value:$pre,in:-12...12).onChange(of:pre){applyHeadroom()}
+      Toggle("Prevent clipping",isOn:Binding(get:{!allow},set:{allow = !$0})).onChange(of:allow){applyHeadroom()}
+      Text("Headroom reduces preamp gain when bands are boosted. Click a dB value to reset it.").font(.caption).foregroundStyle(.secondary)
+      HStack{
+        TextField("Custom preset name",text:$name)
+        if let old=renameFrom {
+          Button("Rename"){
+            guard let curve=saved[old] else{return}
+            saved[cleanName]=curve
+            saved.removeValue(forKey:old)
+            defaults.set(saved,forKey:"savedEQ")
+            renameFrom=nil
+          }.disabled(cleanName.isEmpty || saved[cleanName] != nil || presets[cleanName] != nil)
+          Button("Cancel"){renameFrom=nil;name=""}
+        } else {
+          Button(saved[cleanName]==nil ? "Save":"Update"){
+            saved[cleanName]=bands
+            defaults.set(saved,forKey:"savedEQ")
+          }.disabled(cleanName.isEmpty || presets[cleanName] != nil)
+        }
+      }
+    }.onAppear{loadBands()}
+  }
+  private func loadBands(){
+      remember=p.eqKey.map{defaults.object(forKey:"trackEQ."+$0) != nil} ?? false
+      let curve=ToneCurve(defaults,key:p.eqKey)
+      if curve.bands.isEmpty {
+        bands=["bass","bass","bass","mid","mid","mid","mid","treble","treble","treble"].map{min(12,max(-12,defaults.integer(forKey:$0)))}
+      } else {bands=curve.bands}
+      saved=defaults.dictionary(forKey:"savedEQ") as? [String:[Int]] ?? [:]
+  }
+}
+
+struct ListeningEffectsPanel:View {
+  @Bindable var p:Player
+  var body:some View {
+    VStack(alignment:.leading,spacing:12) {
+      HStack{
+        Text("Speed and effects").font(.headline)
+        Spacer()
+        Button("Reset"){p.fx=ListeningFX()}
+      }
+      Slider(value:$p.fx.speed,in:0.5...2,step:0.05){Text("Speed · "+String(format:"%.2f×",p.fx.speed))}
+      Toggle("Keep pitch",isOn:$p.fx.keepPitch)
+      if p.soundspace.active {Text("Shared listening keeps the original speed.").font(.caption)}
+      Group {
+        Stepper("Transpose · \(p.fx.transpose) semitones",value:$p.fx.transpose,in:-12...12)
+        Slider(value:$p.fx.bass,in:0...100){Text("Bass · \(Int(p.fx.bass))%")}
+        Slider(value:$p.fx.reverb,in:0...100){Text("Reverb · \(Int(p.fx.reverb))%")}
+        Picker("Space",selection:$p.fx.room){
+          ForEach(["Studio","Room","Hall","Cathedral"],id:\.self){Text($0)}
+        }
+      }.disabled(p.streaming)
+      Text("Transpose, bass and reverb apply to local files. Unsaved effects reset on launch.").font(.caption).foregroundStyle(.secondary)
+      Toggle("Remember effects for this song",isOn:Binding(get:{p.rememberingFX},set:{p.rememberFX($0)})).disabled(p.eqKey==nil)
+    }.disabled(p.soundspace.active || (p.source=="Local" && p.audio != nil && !(p.audio is LocalDeck)))
   }
 }

@@ -80,6 +80,7 @@ import SwiftUI
     }.windowStyle(.hiddenTitleBar).defaultSize(width: 1060, height: 686)
     .commands {
       CommandGroup(after:.appInfo) {
+        Button("Switch pinned Mac output"){OutputPins.toggle(p.library.defaults)}.keyboardShortcut("o",modifiers:[.option,.command])
         Button("Check for Updates…"){updates.check(manual:true)}
         Button("Profile…"){accounts.selectSettings(.profile); openWindow(id:"player")}
       }
@@ -99,13 +100,25 @@ struct Mini: View {
   let p: Player
   var restore:(()->Void)?=nil
   @AppStorage("miniReading") var reading="Original"
+  @AppStorage("miniDesign") var design="Classic"
+  @AppStorage("miniOpacity") var opacity=1.0
+  @AppStorage("miniExtended") var extended=false
+  @AppStorage("miniHide") var hide=true
+  @Environment(\.accessibilityReduceMotion) var reduce
+  @Environment(\.accessibilityReduceTransparency) var solid
+  @State private var hover=false
+  @FocusState private var focused:Bool
+  private var expanded:Bool {design=="Classic" || hover || focused || !hide}
+  private func expand(){if let restore {restore()} else {openWindow(id:"player")}}
   @AppStorage("miniWidth") var miniWidth=490.0
   @AppStorage("floating") var floating=true
   @AppStorage("look") var look = Look.original
   @Environment(\.openWindow) var openWindow
   var body: some View {
     HStack(spacing: 14) {
-      Sleeve(p: p).frame(width: 62, height: 62).clipShape(.rect(cornerRadius: 12))
+      if design != "Lyrics" {
+        Sleeve(p:p).frame(width:design=="Pill" ? 42:62,height:design=="Pill" ? 42:62).clipShape(.rect(cornerRadius:design=="Pill" ? 21:12))
+      }
       VStack(alignment: .leading, spacing: 7) {
         Text(p.info?.title ?? p.source).font(.headline)
         if let i = p.active, p.sheet.lines.indices.contains(i) {
@@ -118,23 +131,89 @@ struct Mini: View {
         }
       }.frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
         .help(p.active.flatMap{p.sheet.lines.indices.contains($0) ? p.miniLine($0):nil} ?? "")
+      if expanded {
       Transport(p: p, mini: true).disabled(p.info == nil)
       Button("Player", systemImage: "arrow.up.left.and.arrow.down.right") {
         if let restore {restore()} else {openWindow(id:"player")}
       }.labelStyle(.iconOnly).buttonStyle(.glass)
-    }.padding(15).frame(width: max(460,min(720,miniWidth)), height: 98).scarrlettGlass(22).background(MiniLevel(floating:floating,allSpaces:allSpaces)).background(Aura(p: p, look: look,miniature:true)).foregroundStyle(
+      }
+    }.padding(design=="Pill" ? 10:15)
+      .frame(width:design=="Pill" && !extended && !expanded ? 318:max(460,min(720,miniWidth)),height:design=="Pill" ? 74:98)
+      .background {
+        Aura(p:p,look:look,miniature:true).scarrlettGlass(design=="Pill" ? 37:22)
+          .clipShape(.rect(cornerRadius:design=="Pill" ? 37:22)).opacity(solid ? 1:opacity)
+      }
+      .background(MiniLevel(p:p,floating:floating,allSpaces:allSpaces))
+      .contentShape(Rectangle()).onHover{hover=$0}
+      .focusable().focused($focused).onKeyPress(.return){expand();return .handled}
+      .onTapGesture(count:2){expand()}
+      .animation(reduce ? nil:.spring(response:0.25,dampingFraction:0.93),value:expanded)
+      .foregroundStyle(
       .white
     ).environment(\.colorScheme, .dark).preferredColorScheme(.dark)
   }
 }
 
 private struct MiniLevel:NSViewRepresentable {
+  let p:Player
+  @MainActor final class Watch:NSView {
+    weak var player:Player?
+    var monitor:Any?
+    var delta=0.0
+    var last=0.0
+    var moved=false
+    override func hitTest(_ point:NSPoint)->NSView? {nil}
+    override func viewDidMoveToWindow(){
+      super.viewDidMoveToWindow()
+      if let monitor {NSEvent.removeMonitor(monitor);self.monitor=nil}
+      guard window != nil else{return}
+      monitor=NSEvent.addLocalMonitorForEvents(matching:[.scrollWheel,.leftMouseDragged,.leftMouseUp]){[weak self] event in
+        guard let self,let w=self.window,event.window===w,let p=self.player else{return event}
+        let d=p.library.defaults
+        if event.type == .leftMouseDragged {self.moved=true;return event}
+        if event.type == .leftMouseUp {
+          if self.moved,d.bool(forKey:"miniSnap"){self.snap(w)}
+          self.moved=false
+          return event
+        }
+        let action=d.string(forKey:"miniScroll") ?? "Volume"
+        guard action != "Off",event.momentumPhase.isEmpty else{return event}
+        if event.timestamp-self.last>0.3 {self.delta=0}
+        if action=="Track",event.timestamp-self.last<0.55 {return nil}
+        self.delta+=event.scrollingDeltaY
+        let threshold=event.hasPreciseScrollingDeltas ? (action=="Track" ? 70.0:24.0):1
+        guard abs(self.delta)>=threshold else{return nil}
+        let dir=self.delta>0 ? 1:-1
+        self.delta=0;self.last=event.timestamp
+        switch action {
+        case "Volume":p.control(.volume(p.volume+dir*p.volumeStep))
+        case "Seek":p.seek(p.time+Double(dir)*5)
+        case "Track":p.control(dir>0 ? .next:.previous)
+        default:return event
+        }
+        return nil
+      }
+    }
+    func snap(_ w:NSWindow){
+      guard let screen=w.screen else{return}
+      let bounds=screen.visibleFrame.insetBy(dx:12,dy:12),f=w.frame
+      for x in [bounds.minX,bounds.midX-f.width/2,bounds.maxX-f.width] {
+        for y in [bounds.minY,bounds.maxY-f.height] where hypot(x-f.minX,y-f.minY)<54 {
+          w.setFrame(NSRect(origin:NSPoint(x:x,y:y),size:f.size),display:true,animate:!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+          return
+        }
+      }
+    }
+  }
   var floating:Bool
   var allSpaces:Bool
-  func makeNSView(context:Context)->NSView {NSView()}
-  func updateNSView(_ view:NSView,context:Context){
+  func makeNSView(context:Context)->Watch {Watch()}
+  func updateNSView(_ view:Watch,context:Context){
+    view.player=p
     DispatchQueue.main.async {
       guard let window=view.window else{return}
+      window.isOpaque=false
+      window.backgroundColor = .clear
       window.level=floating ? .floating:.normal
       if allSpaces {
         window.collectionBehavior.remove(.moveToActiveSpace)
@@ -380,6 +459,10 @@ struct Deck: View {
         }.buttonStyle(.glass).labelStyle(.iconOnly).help("Return to browsing (Esc)")
         Spacer()
         Menu {
+          Picker("Style",selection:$look) {
+            ForEach(Look.allCases,id:\.self){style in Text(style == .soft ? "Soft":style.rawValue).tag(style)}
+          }
+          Divider()
           Picker("View",selection:mood) {
             Label("Artwork",systemImage:"photo").tag(Mood.artwork)
             Label("Split View",systemImage:"rectangle.split.2x1").tag(Mood.split)
@@ -388,7 +471,7 @@ struct Deck: View {
           Divider()
           Button("Lyrics Style…",systemImage:"textformat",action:editLyrics)
         } label:{
-          Label("Mood",systemImage:"swatchpalette").fontWeight(.semibold)
+          Label("Style · "+(look == .soft ? "Soft":look.rawValue),systemImage:"swatchpalette").fontWeight(.semibold)
         }.buttonStyle(.glass).controlSize(.large).fixedSize()
           .help("Choose a view or customise lyrics")
       }.padding(3)
@@ -466,10 +549,10 @@ struct Deck: View {
             .environment(\.colorScheme,.dark)
             .clipShape(.rect(cornerRadius:20))
             .overlay(RoundedRectangle(cornerRadius:20).strokeBorder(.white.opacity(0.16)).allowsHitTesting(false))
-            .transition(.opacity)
+            .transition(reduced ? .opacity : .scale(scale:0.96).combined(with:.offset(y:12)).combined(with:.opacity))
         }
       }
-      .animation(reduced ? nil:.easeOut(duration:0.18),value:covered)
+      .animation(reduced ? nil:.spring(response:0.32,dampingFraction:0.88),value:covered)
       if p.info != nil {
         PlayBar(p:p,lyrics:$lyrics,focus:$focus,queue:$queue,art:art,open:showPlayer)
           .anchorPreference(key:PlayBarBounds.self,value:.bounds) { $0 }
@@ -692,7 +775,7 @@ struct ScarrlettSignature: View {
       curve(200,32,234,35,247,30)
       ink(2)
     }.frame(width:128,height:41)
-      .foregroundStyle(Color(red:1,green:0.22,blue:0.29))
+      .foregroundStyle(Color(rgb:Player.brandRed))
       .shadow(color:.black.opacity(0.65),radius:2,y:1)
       .accessibilityHidden(true)
   }

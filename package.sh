@@ -16,7 +16,7 @@ else
   plutil -remove ScarrlettPreview "$app/Contents/Info.plist" 2>/dev/null || true
 fi
 strip -S "$app/Contents/MacOS/Scarrlett"
-codesign --force --sign - "$app"
+codesign --force --sign "${SCARRLETT_SIGN_IDENTITY:--}" "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$output/Scarrlett-$version.zip"
 archive="$output/Scarrlett-$version.zip"
