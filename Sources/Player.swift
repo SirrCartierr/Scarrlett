@@ -28,22 +28,29 @@ import UniformTypeIdentifiers
   }
   var secondaryTint:Int?
   func applyArtworkTint(_ newValue:Int,secondary:Int?=nil) {
-      secondaryTint=secondary
-      if newValue==0xf07b70,let key=uri ?? info?.key {
-        // A stable cool or amber palette for neutral sleeves and missing art.
-        let choices=[0x83c9ef,0xeac17f,0x94d6b1,0xb2acf6,0x83d6d3,0xc7da92,0xe7ac80]
-        let hash=key.utf8.reduce(0){($0*31+Int($1))%65521}
-        artworkTint=choices[hash%choices.count]+(hash/7%15)*0x010101
-        return
-      }
-      guard newValue != 0xf07b70, let id=uri ?? info?.key else {artworkTint=newValue;return}
-      // Vary the shade for tracks sharing an album, preserving the cover hue.
-      let seed=id.utf8.reduce(0){($0*31+Int($1))%61}
-      func channel(_ shift:Int)->Int {
-        let base=(newValue>>shift)&255
-        return min(255,base+seed/2)
-      }
-      artworkTint=(channel(16)<<16) | (channel(8)<<8) | channel(0)
+    guard let id=uri ?? info?.key else {artworkTint=newValue;secondaryTint=secondary;return}
+    // Stable per recording, including tracks sharing one sleeve. Avoid process-random hashValue.
+    let seed=id.utf8.reduce(UInt32(2166136261)){ ($0 ^ UInt32($1)) &* 16777619 }
+    let unit=Double(seed % 997)/997
+    func pigment(_ rgb:Int)->(Double,Double) {
+      let c=NSColor(srgbRed:Double((rgb>>16)&255)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:1)
+      return (c.hueComponent,c.saturationComponent)
+    }
+    func color(_ hue:Double,_ saturation:Double,_ brightness:Double)->Int {
+      let c=NSColor(hue:(hue+2).truncatingRemainder(dividingBy:1),saturation:saturation,brightness:brightness,alpha:1).usingColorSpace(.sRGB)!
+      return Int(c.redComponent*255)<<16 | Int(c.greenComponent*255)<<8 | Int(c.blueComponent*255)
+    }
+    let (base,sat)=pigment(newValue)
+    let (edge,strength)=pigment(secondary ?? newValue)
+    let distance=abs(edge-base)
+    let paired=strength>0.2 && min(distance,1-distance)>0.08
+    let neutral=newValue==0xf07b70 || sat<0.12
+    let swap=paired && seed%3==0
+    let hue=neutral ? unit : (swap ? edge:base)+(unit-0.5)*0.18
+    let intensity=neutral ? 0.44:min(0.68,max(0.38,(swap ? strength:sat)*0.9))
+    artworkTint=color(hue,intensity,0.93+Double((seed>>12)%7)/100)
+    let companion=paired && !neutral ? (swap ? base:edge):hue+(seed%2==0 ? 0.16 : -0.19)
+    secondaryTint=color(companion,0.53,0.92)
   }
   @ObservationIgnored private var tintFallback:Task<Void,Never>?
   let likes: Likes
@@ -697,14 +704,16 @@ import UniformTypeIdentifiers
         error = "The saved audio file has moved."
         return
       }
+      if streaming {clearQueue()}
       if !tracks.contains(file) { tracks.append(file) }
       index = tracks.firstIndex(of: file)!
       select("Local")
       control(.toggle)
     } else if item.source == "Preview" {
+      if streaming {clearQueue()}
       select("Preview", autoplay: true)
     } else if item.source == "YouTube Music" {
-      playStream(item)
+      playStream(item,standalone:true)
     } else {
       browser.query = item.song.title + " " + item.song.artist
       browser.submit()
@@ -1472,7 +1481,7 @@ extension Player {
     }
   }
 
-  func playStream(_ track: LikedTrack, remember: Bool = true, advance:Bool = false) {
+  func playStream(_ track: LikedTrack, remember: Bool = true, advance:Bool = false, standalone:Bool = false) {
     guard let id = track.uri, id.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil else {
       error = "Missing recording ID. Search again."
       return
@@ -1504,9 +1513,12 @@ extension Player {
     cancelRadio()
     if !advance {
       failures = 0
-      radio.replace([])
-      omitted.removeAll()
-      cycle.removeAll()
+      if standalone { resetForSingle(track) }
+      else {
+        omitted.removeAll()
+        radio.replace([])
+        cycle.removeAll()
+      }
     }
     counted = false
     stopStream(keepingQueue:queued != nil)

@@ -1,16 +1,20 @@
 # Scarrlett
 
-**[1.6.1 · build 62](Update-1.6.1.md)** adds a ten-band equalizer, playback effects, queue controls and two mini player layouts. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
+**[1.6.2 · build 63](Update-1.6.2.md)** starts a fresh queue for individual picks, spaces out artists in recommendations and adds per-song colours to glass Settings. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
 
 A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
 
-**[Download Scarrlett 1.6.1](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.1/Scarrlett-1.6.1.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.1.md)
+**[Download Scarrlett 1.6.2](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.2/Scarrlett-1.6.2.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.2.md)
 
 ![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
 
 *Press ⌘, to open Settings while a song plays.*
 
-## What’s new in 1.6.1 · build 62
+## What’s new in 1.6.2 · build 63
+
+Choose a different song from Home or Search to replace the previous album and manual requests. With Autoplay enabled, recommendations follow your new pick. Choosing a track inside the queue keeps the rest of the queue intact.
+
+## Earlier in 1.6.1 · build 62
 
 Adjust ten EQ bands, save a preset for a song, and use speed, reverb and crossfade with local tracks. Choose a compact pill or card for Mini Player. Artist portraits now load from search suggestions, and Escape returns from Settings.
 

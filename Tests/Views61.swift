@@ -44,6 +44,10 @@ import SwiftUI
     for page in [SettingsPage.equalizer,.sound,.mini,.playback] {
       a.selectSettings(page)
       try shot(page.rawValue,deck)
+      if page == .playback {
+        try shot("Playback-compact",deck,750,520)
+        try shot("Playback-contrast",deck,1060,686,contrast:true)
+      }
     }
     #endif
     print("PASS rendered windows")

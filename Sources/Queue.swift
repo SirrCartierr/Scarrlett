@@ -151,6 +151,26 @@ extension Player {
     cancelRadio()
     cancelPreparation()
   }
+  // A standalone pick starts a new context. A queue click or a transport advance does not.
+  func resetForSingle(_ track:LikedTrack) {
+    let discarded=manual.items.filter { $0.uri != track.uri }
+    omitted=Set(discarded.compactMap(\.uri))
+    clearQueue()
+  }
+
+  static func spaceArtists(_ ranked:[LikedTrack],seed:LikedTrack)->[LikedTrack] {
+    var pool=Array(ranked.prefix(60))
+    var recent=[SongInfo.normalized(seed.song.lead)]
+    var result=[LikedTrack]()
+    while !pool.isEmpty && result.count<30 {
+      // Preserve provider relevance, only looking ahead a few positions for variety.
+      let index=pool.prefix(6).firstIndex { !recent.contains(SongInfo.normalized($0.song.lead)) } ?? 0
+      let song=pool.remove(at:index)
+      result.append(song)
+      recent=Array(recent.suffix(1))+[SongInfo.normalized(song.song.lead)]
+    }
+    return result
+  }
   func playQueued(_ item:LikedTrack) {
     browser.cancelPendingPlay()
     playStream(item,advance:true)
@@ -208,14 +228,14 @@ extension Player {
         return []
       }
       if candidates(results).isEmpty {
-        let fallback = likes.items.first(where: { $0.source == "YouTube Music" && $0.uri != id })?.uri
+        let fallback = likes.items.first(where: { $0.source == "YouTube Music" && $0.uri != id && SongInfo.normalized($0.song.lead) == SongInfo.normalized(seed.song.lead) })?.uri
         if let fallback { results = (try? await MusicAPI.shared.get(.radio(fallback)).songs) ?? [] }
         if candidates(results).isEmpty, !seed.song.lead.isEmpty {
           results = (try? await MusicAPI.shared.get(.search(seed.song.lead,.song)).songs) ?? []
         }
       }
       guard !Task.isCancelled, uri == id, autoplay || smartMix, !loop else { return }
-      var additions = Array(candidates(results).prefix(30))
+      var additions = Self.spaceArtists(candidates(results),seed:seed)
       if smartMix && smartIDs.isEmpty {
         manual.weave(additions,existing:&smartIDs,interval:mixInterval)
         additions.removeAll{smartIDs.contains($0.queueID)}

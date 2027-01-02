@@ -63,7 +63,7 @@ struct ListenAccount: Codable, Sendable {
     var r = URLRequest(
       url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     r.setValue(
-      "Scarrlett/1.6.1 (https://github.com/SirrCartierr/Scarrlett)",
+      "Scarrlett/1.6.2 (https://github.com/SirrCartierr/Scarrlett)",
       forHTTPHeaderField: "User-Agent")
     r.httpShouldHandleCookies = false
     r.setValue("Token " + token, forHTTPHeaderField: "Authorization")
@@ -116,7 +116,7 @@ struct ListenAccount: Codable, Sendable {
       "artist_name": s.artist, "track_name": s.title,
       "additional_info": [
         "media_player": "Scarrlett", "submission_client": "Scarrlett",
-        "submission_client_version": "1.6.1",
+        "submission_client_version": "1.6.2",
       ],
     ]
     if !s.album.isEmpty { metadata["release_name"] = s.album }

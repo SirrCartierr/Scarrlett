@@ -404,6 +404,12 @@ struct AccountPanel: View {
     }.frame(maxWidth:.infinity)
   }
 
+  private func listeningHeading(_ label:LocalizedStringKey)->some View {
+    VStack(alignment:.leading,spacing:14) {
+      Divider()
+      Text(label).font(.headline).accessibilityAddTraits(.isHeader)
+    }.padding(.top,6)
+  }
   private func settingSwitch(_ item: SettingItem, _ value: Binding<Bool>) -> some View {
     HStack {
       Text(LocalizedStringKey(item.rawValue)).fixedSize(horizontal: false, vertical: true)
@@ -468,7 +474,7 @@ struct AccountPanel: View {
           Text("Custom").tag("custom")
         }
       }
-      Text("Follow artwork adapts the player to each cover.").foregroundStyle(.secondary)
+      Text("Follow artwork picks two colours from the cover and varies them by song.").foregroundStyle(.secondary)
       Button("Reset appearance") {look = .original;brightness=0.78;motion=true;accent=Palette.gold;p.customTint=accent;p.tintMode="art";flatBackdrop=false;seekHandle=false}
       if previousAccent >= 0 { Button("Restore Previous Accent"){accent=previousAccent;p.customTint=accent;p.tintMode="custom"} }
       ThemeEditor(look: $look, brightness: $brightness, motion: $motion, accent: Binding(get:{p.customTint},set:{value in accent=value;p.customTint=value;p.tintMode="custom"}))
@@ -479,24 +485,33 @@ struct AccountPanel: View {
       Button("Reset mini player"){miniWidth=490;floating=true;allSpaces=false;nextLyric=false;autoMini=false;miniReading="Original";miniDesign="Classic";miniOpacity=1;extended=false;hideMini=true;snap=false;scrollMode="Volume"}
     case .auto:
       settingSwitch(item,$player.autoplay)
-      choice("Streaming queue at launch",$resumeMode,["Off","Restore paused","Continue"]){$0}
-      Text("Continue starts playback only if the app is active.").font(.caption).foregroundStyle(.secondary)
-      if accounts.session != nil && resume {Toggle("Pick up a synced queue when idle",isOn:$remotePickup)}
-      Toggle("Double-click song rows to play",isOn:$doublePlay)
-      Toggle("Include Smart Shuffle in the shuffle button",isOn:$cycle).onChange(of:cycle){if !cycle {p.smartMix=false}}
-      Toggle("Smart shuffle",isOn:$player.smartMix)
-      Stepper("Suggest after \(interval) songs",value:$interval,in:1...10).disabled(!p.smartMix).onChange(of:interval){p.refreshSmartMix()}
-      Toggle("Balance artists and albums when shuffling",isOn:$balanced)
-      Toggle("Add to Queue plays next",isOn:Binding(get:{!appendQueue},set:{appendQueue = !$0}))
-      Toggle("Keep requests when starting a collection",isOn:$keepRequests)
-      Toggle("Skip after a saved dislike",isOn:$skipDisliked)
-      Toggle("Waveform for local files",isOn:$waveform)
+      Text("Pick a song to start a fresh queue. Autoplay finds similar music when it ends.")
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      choice("On launch",$resumeMode,["Off","Restore paused","Continue"]){$0}
+      if resumeMode=="Continue" {Text("Playback starts when Scarrlett is active.").font(.caption).foregroundStyle(.secondary)}
+      if accounts.session != nil && resume {ListeningSwitch("Resume a synced queue when idle",isOn:$remotePickup)}
+      listeningHeading("Queue")
+      ListeningSwitch("Double-click to play",isOn:$doublePlay)
+      ListeningSwitch("Add to Queue plays next",isOn:Binding(get:{!appendQueue},set:{appendQueue = !$0}))
+      ListeningSwitch("Keep manual requests across collections",isOn:$keepRequests)
+      ListeningSwitch("Skip disliked songs",isOn:$skipDisliked)
+      listeningHeading("Shuffle")
+      ListeningSwitch("Space out artists and albums",isOn:$balanced)
+      ListeningSwitch("Show Smart Shuffle in the player",isOn:$cycle).onChange(of:cycle){if !cycle {p.smartMix=false}}
+      ListeningSwitch("Smart Shuffle",isOn:$player.smartMix)
+      if p.smartMix {
+        HStack {Text("Suggest after \(interval) songs");Spacer();Stepper("Interval",value:$interval,in:1...10).labelsHidden().onChange(of:interval){p.refreshSmartMix()}}
+      }
+      listeningHeading("Discovery")
       DiscoveryPreferences(browser:p.browser)
+    case .time:
+      settingSwitch(item,$remaining)
+      ListeningSwitch("Waveform for local files",isOn:$waveform)
     case .gapless:
-      Toggle("Keep display awake during playback",isOn:$keepAwake).onChange(of:keepAwake){p.manageDisplay()}
+      ListeningSwitch("Keep display awake during playback",isOn:$keepAwake).onChange(of:keepAwake){p.manageDisplay()}
       settingSwitch(item, $gapless).onChange(of: gapless) { p.resetTransitions() }
     case .fade:
-      Toggle("Skip silent endings · AAC streams",isOn:$skipTail)
+      ListeningSwitch("Skip silent endings · AAC streams",isOn:$skipTail)
       Text("Skips sustained silence near the end. Hidden tracks may be missed.").font(.caption).foregroundStyle(.secondary)
       Slider(value: $fade, in: 0...12, step: 1) { Text("Crossfade · \(Int(fade)) s") }.onChange(
         of: fade
@@ -504,7 +519,7 @@ struct AccountPanel: View {
     case .effects: ListeningEffectsPanel(p:p)
     case .quality:
       if let format=p.formatLabel {Text(format).font(.caption)}
-      Toggle("Prefer streaming effects over continuous playback",isOn:$preferStreamEffects)
+      ListeningSwitch("Prefer streaming effects over continuous playback",isOn:$preferStreamEffects)
         .onChange(of:preferStreamEffects){p.resetTransitions()}
       Text("Applies to the next song. Continuous playback prefers HLS. Choose effects for streaming EQ, volume boost and normalization.").font(.caption).foregroundStyle(.secondary)
       choice("Streaming quality", $quality, ["Best available","Standard","Data saver"]) { $0 }.onChange(
@@ -543,15 +558,14 @@ struct AccountPanel: View {
     case .mini:
       choice("Mini player",$miniDesign,["Classic","Pill","Lyrics"]){$0}
       Slider(value:$miniOpacity,in:0.1...1){Text("Background · \(Int(miniOpacity*100))%")}
-      Toggle("Snap to screen edges after dragging",isOn:$snap)
+      ListeningSwitch("Snap to screen edges after dragging",isOn:$snap)
       choice("Scroll action",$scrollMode,["Volume","Seek","Track","Off"]){$0}
-      if miniDesign=="Pill" {Toggle("Keep pill extended",isOn:$extended)}
-      if miniDesign != "Classic" {Toggle("Auto-hide controls",isOn:$hideMini)}
+      if miniDesign=="Pill" {ListeningSwitch("Keep pill extended",isOn:$extended)}
+      if miniDesign != "Classic" {ListeningSwitch("Auto-hide controls",isOn:$hideMini)}
       Button("Open Mini Player") { openWindow(id: "mini") }
-    case .time: settingSwitch(item, $remaining)
     case .routing:
       Button("Mac audio output…"){showOutputs=true}.popover(isPresented:$showOutputs){OutputList(p:p)}
-      Toggle("Mono · AAC streams",isOn:$mono).onChange(of:mono){p.applyEffects()}
+      ListeningSwitch("Mono · AAC streams",isOn:$mono).onChange(of:mono){p.applyEffects()}
       choice("Headphone crossfeed · AAC",$crossfeed,[0,1,2,3]){["Off","Light","Medium","Strong"][$0]}.disabled(mono).onChange(of:crossfeed){p.applyEffects()}
       HStack {
         Text("L")
@@ -561,9 +575,9 @@ struct AccountPanel: View {
       }
       Text("Balance applies to local files and AAC. HLS bypasses these controls.").font(.caption).foregroundStyle(.secondary)
     case .sound:
-      Toggle("Fade when pausing and resuming",isOn:$fadeToggle)
+      ListeningSwitch("Fade when pausing and resuming",isOn:$fadeToggle)
       if fadeToggle {Stepper("Fade · \(pauseMs) ms",value:$pauseMs,in:100...500,step:25)}
-      Toggle("Logarithmic volume",isOn:Binding(get:{logVolume},set:{p.switchCurve($0)}))
+      ListeningSwitch("Logarithmic volume",isOn:Binding(get:{logVolume},set:{p.switchCurve($0)}))
       Stepper("Volume step · \(volumeStep)%",value:$volumeStep,in:1...20)
       Slider(
         value: Binding(get: { Double(p.volume) }, set: { p.control(.volume(Int($0.rounded()))) }),
@@ -603,11 +617,13 @@ struct AccountPanel: View {
   }
 
   private var sidebar: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 5) {
-        navigationGroups
-      }.padding(14)
-    }.frame(width: 220).background(.black.opacity(0.28)).background(.ultraThinMaterial.opacity(0.4))
+    ScrollViewReader { reader in
+      ScrollView {
+        VStack(alignment:.leading,spacing:3) {navigationGroups}.padding(10)
+      }.onChange(of:accounts.settingsPage,initial:true) {
+        reader.scrollTo(accounts.settingsPage)
+      }
+    }.frame(width: 206).settingsGlass().padding(.leading,10).padding(.vertical,10)
   }
   @ViewBuilder private var navigationGroups: some View {
     ForEach(["Personal", "App", "Look", "Listening"], id: \.self) { group in
@@ -631,7 +647,7 @@ struct AccountPanel: View {
           .frame(maxWidth: .infinity, alignment: .leading).padding(10)
           .contentShape(Capsule())
           .background { if active { Capsule().fill(Color(rgb: p.accent).opacity(0.13)).crystal() } }
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : []).id(page)
       }
     }
   }
@@ -666,19 +682,22 @@ struct AccountPanel: View {
           }
           if compact && !list {
             Button("Settings",systemImage:"chevron.left"){query="";accounts.compactList=true}.buttonStyle(.glass)
-          } else {Text("Settings").foregroundStyle(.secondary)}
+          } else if list {Text("Settings").bold()}
           if !list {
-            Image(systemName:"chevron.right").foregroundStyle(.tertiary)
-            Text(LocalizedStringKey(query.isEmpty ? accounts.settingsPage.rawValue : "Search")).bold()
+            Label {
+              Text(LocalizedStringKey(query.isEmpty ? accounts.settingsPage.rawValue : "Search"))
+                .font(.title3.weight(.semibold)).lineLimit(1)
+            } icon: {
+              Image(systemName:query.isEmpty ? accounts.settingsPage.icon:"magnifyingglass")
+                .foregroundStyle(Color(rgb:p.accent))
+            }.accessibilityAddTraits(.isHeader)
           }
           Spacer()
           Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.plain).padding(7).crystal()
-        }.foregroundStyle(.white).padding(13).background(.black.opacity(0.24))
-        Divider()
+        }.foregroundStyle(.white).padding(.horizontal,16).padding(.top,12).padding(.bottom,3)
         HStack(spacing: 0) {
           if !compact {
             sidebar
-            Divider()
           }
           if list {
             ScrollView {VStack(alignment:.leading,spacing:5){navigationGroups}.padding(16)}
@@ -687,12 +706,6 @@ struct AccountPanel: View {
             ScrollView {
               VStack(alignment: .leading, spacing: 16) {
                 if query.isEmpty {
-                  HStack(spacing: 10) {
-                    Image(systemName: accounts.settingsPage.icon).foregroundStyle(
-                      Color(rgb: p.accent)
-                    ).accessibilityHidden(true)
-                    Text(LocalizedStringKey(accounts.settingsPage.rawValue))
-                  }.font(.title.bold()).id("heading")
                   VStack(alignment: .leading, spacing: 16) {
                     ForEach(accounts.settingsPage.items, id: \.self) { item in
                       if item != accounts.settingsPage.items.first { Divider() }
@@ -705,7 +718,7 @@ struct AccountPanel: View {
                         }
                       }.frame(maxWidth: .infinity, alignment: .leading).id(item)
                     }
-                  }.settingsContent(isProfile: profileVisible)
+                  }.settingsContent(isProfile: profileVisible).id("heading")
                 } else if results.isEmpty {
                   ContentUnavailableView(
                     "No matching settings", systemImage: "magnifyingglass",
@@ -731,7 +744,7 @@ struct AccountPanel: View {
                       .id(index)
                   }
                 }
-              }.frame(maxWidth: 720, alignment: .leading).padding(compact ? 16 : 32).frame(
+              }.frame(maxWidth: 720, alignment: .leading).padding(.horizontal,compact ? 14 : 20).padding(.vertical,10).frame(
                 maxWidth: .infinity)
             }.opacity(list ? 0:1).frame(maxWidth:list ? 0:.infinity).clipped().accessibilityHidden(list)
               .onChange(of: selection) { proxy.scrollTo(selection) }
@@ -758,7 +771,16 @@ struct AccountPanel: View {
       .toggleStyle(.switch).fontDesign(.rounded).tint(Color(rgb: p.accent))
       .background {
         if !reduceTransparency {
-          Rectangle().fill(.ultraThinMaterial).overlay(.black.opacity(contrast == .increased ? 0.74 : 0.46))
+          Rectangle().fill(.ultraThinMaterial)
+            .overlay {
+              ZStack {
+                Color.black.opacity(contrast == .increased ? 0.82 : 0.48)
+                if contrast != .increased {
+                  RadialGradient(colors:[Color(rgb:p.accent).opacity(0.29),.clear],center:.topLeading,startRadius:0,endRadius:580)
+                  RadialGradient(colors:[Color(rgb:p.tintMode=="art" ? (p.secondaryTint ?? p.accent):p.accent).opacity(0.24),.clear],center:.bottomTrailing,startRadius:0,endRadius:510)
+                }
+              }
+            }
             .allowsHitTesting(false).accessibilityHidden(true)
         } else {
           Color(rgb: 0x211D1A)
@@ -847,7 +869,7 @@ enum SettingsPage: String, CaseIterable {
     case .shortcuts: [.keys]
     case .appearance: [.style, .theme, .light, .waves, .flatBackdrop, .seekHandle]
     case .mini: [.mini, .size, .allSpaces, .nextLyric, .floating]
-    case .playback: [.time, .auto, .gapless, .fade,.effects]
+    case .playback: [.auto, .gapless, .fade,.effects, .time]
     case .sound: [.sound,.routing, .levels, .streamNormalize, .boost, .quality, .normalize]
     case .equalizer: [.eqDisabled,.eq]
     case .lyrics: [.lyrics, .typography, .editor, .companions, .trims, .timing, .online, .unison, .better, .providers]
@@ -977,6 +999,19 @@ extension View {
     modifier(SettingsGlass(interactive: interactive))
   }
 }
+private struct ListeningSwitch:View {
+  let title:LocalizedStringKey
+  @Binding var isOn:Bool
+  init(_ title:LocalizedStringKey,isOn:Binding<Bool>) {self.title=title;_isOn=isOn}
+  var body:some View {
+    HStack(spacing:16) {
+      Text(title).fixedSize(horizontal:false,vertical:true)
+      Spacer(minLength:0)
+      Toggle(title,isOn:$isOn).labelsHidden()
+    }.frame(minHeight:28)
+  }
+}
+
 private struct SettingsGlass: ViewModifier {
   let interactive: Bool
   @Environment(\.accessibilityReduceTransparency) var solid
@@ -990,7 +1025,7 @@ private struct SettingsGlass: ViewModifier {
       content.foregroundStyle(.white)
         .background(
           LinearGradient(
-            colors: [.white.opacity(0.105), .white.opacity(0.025)], startPoint: .topLeading,
+            colors: [.white.opacity(0.055), .clear], startPoint: .topLeading,
             endPoint: .bottomTrailing), in: shape
         )
         .background(.black.opacity(0.10), in: shape)
@@ -1630,7 +1665,7 @@ private struct TenBandPanel:View {
         Button("Reset"){apply(Array(repeating:0,count:10));pre=0}
       }
       if let key=p.eqKey {
-        Toggle("Remember bands for this song",isOn:Binding(get:{remember},set:{on in
+        ListeningSwitch("Remember bands for this song",isOn:Binding(get:{remember},set:{on in
           remember=on
           if on {apply(bands)} else {
             defaults.removeObject(forKey:"trackEQ."+key)
@@ -1668,7 +1703,7 @@ private struct TenBandPanel:View {
       }
       Text("Frequency (Hz) · Gain −12 to +12 dB").font(.caption).foregroundStyle(.secondary)
       Stepper("Preamp · \(pre) dB",value:$pre,in:-12...12).onChange(of:pre){applyHeadroom()}
-      Toggle("Prevent clipping",isOn:Binding(get:{!allow},set:{allow = !$0})).onChange(of:allow){applyHeadroom()}
+      ListeningSwitch("Prevent clipping",isOn:Binding(get:{!allow},set:{allow = !$0})).onChange(of:allow){applyHeadroom()}
       Text("Headroom reduces preamp gain when bands are boosted. Click a dB value to reset it.").font(.caption).foregroundStyle(.secondary)
       HStack{
         TextField("Custom preset name",text:$name)
@@ -1710,7 +1745,7 @@ struct ListeningEffectsPanel:View {
         Button("Reset"){p.fx=ListeningFX()}
       }
       Slider(value:$p.fx.speed,in:0.5...2,step:0.05){Text("Speed · "+String(format:"%.2f×",p.fx.speed))}
-      Toggle("Keep pitch",isOn:$p.fx.keepPitch)
+      ListeningSwitch("Keep pitch",isOn:$p.fx.keepPitch)
       if p.soundspace.active {Text("Shared listening keeps the original speed.").font(.caption)}
       Group {
         Stepper("Transpose · \(p.fx.transpose) semitones",value:$p.fx.transpose,in:-12...12)
@@ -1721,7 +1756,7 @@ struct ListeningEffectsPanel:View {
         }
       }.disabled(p.streaming)
       Text("Transpose, bass and reverb apply to local files. Unsaved effects reset on launch.").font(.caption).foregroundStyle(.secondary)
-      Toggle("Remember effects for this song",isOn:Binding(get:{p.rememberingFX},set:{p.rememberFX($0)})).disabled(p.eqKey==nil)
+      ListeningSwitch("Remember effects for this song",isOn:Binding(get:{p.rememberingFX},set:{p.rememberFX($0)})).disabled(p.eqKey==nil)
     }.disabled(p.soundspace.active || (p.source=="Local" && p.audio != nil && !(p.audio is LocalDeck)))
   }
 }
