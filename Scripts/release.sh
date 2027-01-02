@@ -34,9 +34,8 @@ if otool -L "$app/Contents/MacOS/Scarrlett" | grep -q Sparkle || [[ -e "$app/Con
   echo "Unexpected updater framework" >&2
   exit 1
 fi
-swiftc -swift-version 6 -O Scripts/SignRelease.swift -o "$stage/SignRelease"
 if (( check )); then
-  "$stage/SignRelease" --test
+  bash Scripts/sign-update.sh --test
   echo "Native updater built. No production key used."
   exit 0
 fi
@@ -67,7 +66,10 @@ build=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
 (cd "$out" && shasum -a 256 "$file.zip" > "$file.zip.sha256")
 bash Scripts/audit-share.sh "$out/$file.zip" "$(cut -d " " -f1 "$out/$file.zip.sha256")" "$version" "$build" "$mode"
 cp "Update-$version.md" "$out/$file.txt"
-"$stage/SignRelease" "$out" "$version" "$build" "$key"
+if ! bash Scripts/sign-update.sh "$out" "$version" "$build"; then
+  printf 'Resume signing with bash Scripts/sign-update.sh %q %q %q\n' "$out" "$version" "$build" >&2
+  exit 1
+fi
 grep -q 'sparkle:edSignature=' "$out/appcast.xml"
 grep -q 'com.sirrcartierr.scarrlett' "$out/appcast.xml"
 grep -q "$repo/download/v$version/$file.zip" "$out/appcast.xml"

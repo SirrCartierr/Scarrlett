@@ -29,8 +29,12 @@ func publisherKey(expected: String) throws -> SigningKey {
   var query=signingItem()
   query[kSecReturnData as String]=true
   var item: CFTypeRef?
-  guard SecItemCopyMatching(query as CFDictionary,&item)==errSecSuccess,
-        let encoded=item as? Data, let seed=Data(base64Encoded:encoded), seed.count==32
+  let result=SecItemCopyMatching(query as CFDictionary,&item)
+  guard result == errSecSuccess else {
+    print("Keychain status", result, SecCopyErrorMessageString(result,nil) as String? ?? "")
+    exit(1)
+  }
+  guard let encoded=item as? Data, let seed=Data(base64Encoded:encoded), seed.count==32
   else {throw SigningError.credential}
   let key=try SigningKey(rawRepresentation:seed)
   guard key.publicKey.rawRepresentation.base64EncodedString()==expected else {throw SigningError.mismatch}
