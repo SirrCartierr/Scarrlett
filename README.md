@@ -1,147 +1,69 @@
-# Scarrlett
+<div align="center">
+  <img src="Site/Monogram.png" alt="Scarrlett app icon" width="96">
+  <h1><img src="Site/signature.svg" width="260" alt="Scarrlett"></h1>
+  <p><strong>A native music player for Mac with word-synced lyrics.</strong></p>
+  <p>Search YouTube Music, play local files, and keep the current lyric in view while you work.<br>Built with SwiftUI and AVFoundation. You can start as a guest.</p>
+  <p>
+    <a href="https://github.com/SirrCartierr/Scarrlett/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/SirrCartierr/Scarrlett?style=flat-square&amp;color=e82948"></a>
+    <a href="https://github.com/SirrCartierr/Scarrlett/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SirrCartierr/Scarrlett/total?style=flat-square&amp;color=333"></a>
+    <img alt="macOS 26+ on Apple silicon" src="https://img.shields.io/badge/macOS_26+-Apple_silicon-333?style=flat-square">
+    <a href="LICENSE"><img alt="GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-333?style=flat-square"></a>
+  </p>
+  <p>
+    <a href="https://sirrcartierr.github.io/Scarrlett/">Website</a> ·
+    <a href="https://github.com/SirrCartierr/Scarrlett/releases/latest">Download</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="Docs/Guide.md">Guide</a> ·
+    <a href="CHANGELOG.md">Changelog</a>
+  </p>
+  <a href="https://sirrcartierr.github.io/Scarrlett/#player"><img src="Site/preview.jpg" width="900" alt="After Rain playing in Scarrlett with highlighted lyrics beside the cover"></a>
+  <p><a href="https://sirrcartierr.github.io/Scarrlett/#player">Watch the 14-second player demo</a></p>
+</div>
 
-**[1.6.5 · build 66](Update-1.6.5.md)** keeps one player open during launches and updates. The update feed is signed. The Mac app is ad hoc signed and has no Apple notarisation.
+## Why Scarrlett
 
-A native music player for **Apple silicon Macs running macOS 26 or later**. Search public YouTube Music tracks, play your own audio, and follow word-timed lyrics over animated glass. Listening works without an account.
+Follow a verse without losing your place. Scarrlett highlights each word when timing is available, keeps the current line centred and lets you jump back by clicking a lyric. When you switch to another app, a floating mini player can keep that line beside your work.
 
-**[Download Scarrlett 1.6.5](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.5/Scarrlett-1.6.5.zip)** · [First install](Docs/Friends.md) · [Guide](Docs/Guide.md) · [Release notes](Update-1.6.5.md)
+## Table of contents
 
-![Profile and Settings inside the player with a working playback bar](Docs/Settings-1.3.0.gif)
+[Features](#features) · [Screenshots](#screenshots) · [Installation](#installation) · [Usage](#usage) · [Building from source](#building-from-source) · [Notes](#notes) · [Contributing](#contributing) · [License](#license) · [Acknowledgements](#acknowledgements) · [Star history](#star-history) · [Contributors](#contributors)
 
-*Press ⌘, to open Settings while a song plays.*
+## Features
 
-## What’s new in 1.6.5 · build 66
+| Area | What you can do |
+| --- | --- |
+| Discover | Find tracks and artists, open profiles and explore albums without interrupting playback. |
+| Lyrics | Pick timing, alignment and colours. Enable individual online sources and use translations where available. |
+| Playback | Start a fresh queue from search, play a track next or let autoplay recommend music. |
+| Sound | Adjust ten EQ bands, store per-song settings and fine-tune balance or headphone crossfeed. |
+| Appearance | Use artwork colours that stay consistent across the album. Switch between a full window, floating card and pill. |
+| Library | Keep likes and playlists locally, transfer playlists from files or opt into account sync. |
+| System controls | Use macOS Now Playing commands. Optional lyric artwork is visible to anyone who can see system media artwork. |
 
-Updates wait for Scarrlett to close before reopening it. Duplicate launches activate the running player.
+## Screenshots
 
-## Earlier in 1.6.4 · build 65
+| Equalizer | Sound |
+| --- | --- |
+| ![Equalizer](Site/Equalizer.jpg) | ![Sound preferences](Site/Sound.jpg) |
 
-The background stays consistent across an album. Under Playback, enable optional lyric artwork for system media controls. Anyone who sees that artwork may see the current line.
+<p align="center"><img src="Site/mini.png" width="490" alt="Scarrlett mini player"></p>
 
-## Earlier in 1.6.3 · build 64
+## Installation
 
-Both account unlock buttons share one request. Background session saves stay silent. The red monogram now uses its own asset name, and the native updater cleans up its staging folder before quitting.
+**[Download Scarrlett 1.6.5 for Mac](https://github.com/SirrCartierr/Scarrlett/releases/download/v1.6.5/Scarrlett-1.6.5.zip)** · [Build 66 release notes](Update-1.6.5.md) · [First install](Docs/Friends.md)
 
-## Earlier in 1.6.2 · build 63
+Requires Apple silicon and macOS 26 or later. This build is ad hoc signed without Apple notarisation. If macOS blocks the app, keep your security settings intact and [report the warning](https://github.com/SirrCartierr/Scarrlett/issues).
 
-Choose a different song from Home or Search to replace the previous album and manual requests. With Autoplay enabled, recommendations follow your new pick. Choosing a track inside the queue keeps the rest of the queue intact.
+Extract the ZIP and move Scarrlett to Applications. Launch it there. For subsequent updates, open **Settings → General → Check for Updates**. The independent updater verifies the signed feed and archive. Build 66 adds a single-instance check across desktops.
 
-## Earlier in 1.6.1 · build 62
+**Windows** is planned after the Mac version is complete. No Windows installer is available yet.
 
-Adjust ten EQ bands, save a preset for a song, and use speed, reverb and crossfade with local tracks. Choose a compact pill or card for Mini Player. Artist portraits now load from search suggestions, and Escape returns from Settings.
+## Usage
 
-## Earlier in 1.5.7 · build 60
-
-A red handwritten Home button, artwork-inspired colour gradients and a native signed updater. From 1.5.2 or later, choose Scarrlett → Check for Updates… to install and relaunch.
-
-
-## What’s new in 1.5.2 · build 55
-
-- Install this version manually once. Future signed releases can download and install in Scarrlett. Choose Scarrlett → Check for Updates… or enable installation on quit in Settings.
-- Artist profiles and exact artist searches load the full Albums list, including separate deluxe editions when available.
-- Open credited artists and albums from Now Playing and the play bar. Missing links open a focused search.
-- Lyrics match more live performance titles. One service denying access no longer labels a missing recording as restricted.
-
-## What’s new in 1.5.1 · build 54
-
-- Both lyric views wait for the first timed word and fill missing word endings progressively.
-- Settings no longer puts a red focus outline around whole groups. Search results use a subtle highlight.
-- Release packaging removes local build paths and checks the archive for sensitive data.
-- Added a first-install guide and a memory sampling script for testers.
-
-## What’s new in 1.5.0 · build 53
-
-- Search stays visible in Cinematic. Click the field or use ⌘K while listening.
-- Open credited artists directly from song suggestions. Cover Flow no longer takes keyboard focus when it appears.
-- Artist profiles show up to five Top Songs, followed by available albums, playlists and related artists. Choose See All for more songs.
-
-## What’s new in 1.4.9 · build 52
-
-- Search shows the artist profile above Cover Flow. Play follows the selected song and stays beside List.
-- Open Mood in Now Playing to choose Artwork, Split View or Cinematic. Lyrics Style now applies to both lyric views, including the preview.
-- The profile picture opens settings, playlists, updates and file actions.
-- The album background stays centred and waves pause with playback. The small line beside fading lyrics is gone.
-
-## What’s new in 1.4.8 · build 51
-
-Soundspace lets friends choose YouTube Music songs together over the internet. Open the two-person tab beside Library, start a room and send the private invite to friends running 1.4.8. Keep the host Mac awake. Each listener plays their own stream.
-
-## What’s new in 1.4.7 · build 50
-
-In Now Playing, select Cinematic for centered lyrics over dimmed artwork. Choose Split View to return to the side-by-side layout. Search results now feature larger artist photos, titles and controls.
-
-## What’s new in 1.4.6 · build 49
-
-Album colours carry through the background, lyrics and controls. Made for You reuses recent recommendations at launch. Click the Scarrlett signature to return to the top of Home. The app loads the Gothic S directly for the Dock.
-
-## What’s new in 1.4.5 · build 46
-
-Scarrlett has a new crimson S icon and a handwritten wordmark. Recommended Albums fills more of Home on wide displays. Search covers respond immediately while the song list catches up after scrolling settles.
-
-## What’s new in 1.4.4 · build 45
-
-Browse Recommended Albums with Cover Flow on Home while your music keeps playing. Artwork uses a smaller cache and the ambient waves render at lower resolution.
-
-## What’s new in 1.4.3 · build 43
-
-Search for a song and its artist together. Open the credited profile or browse matches using Covers. Scroll over the artwork or use the arrow keys to select a track, then choose Play. The same view is available in Liked Songs. The player uses less space for cached artwork and releases inactive search screens.
-
-## What’s new in 1.4.2 · build 42
-
-Lyrics follow the cover with a crisp word sweep. Playback reads farther ahead across short network requests. Under Playback, try smart shuffle, chart regions, hidden recommendations, skip on dislike and a local waveform. Mini Player adds automatic switching and paired lyrics.
-
-## What’s new in 1.4.1 · build 39
-
-Queue requests stay ahead of the remaining album. Open Up Next beside live lyrics with ⌘U. Bright covers dim automatically. Hold a filled heart to remove a like or click to confirm.
-
-## What’s new in 1.4.0 · build 38
-
-[Import a playlist by link](Docs/Connections.md#playlist-link) from your connected Spotify account. Preview it, review matches and choose whether to skip repeats. Direct access remains limited to invited accounts. JSON and CSV imports work for everyone.
-
-## What’s new in 1.3.9 · build 37
-
-Anyone can [import Spotify playlists](Docs/Connections.md#transfer-your-music) from JSON or CSV in guest mode. Select multiple playlists, fix matches and check transfer history. Direct Spotify connections remain invitation-only.
-
-[Privacy](Docs/Privacy.md) · [Terms of use](Docs/Terms.md) · [Sample CSV](Site/Playlist.csv)
-
-## What’s new in 1.3.8 · build 36
-
-[Connections](Docs/Connections.md) now starts with Spotify playlist transfers. Spotify limits direct connections to the owner and five invited accounts. Anyone with a Spotify playlist JSON export can import it. This release also adds ListenBrainz browser sign-in, removes Last.fm and reorganizes the Discord preview and controls.
-
-## What’s new in 1.3.7 · build 35
-
-Settings → Connections adds optional listening services, Discord activity, Stream Deck controls and Scarrlett Link for iPhone. Settings → Appearance can follow each cover or keep a fixed scarlet or custom accent. [Setup, companion requirements and verification limits](Docs/Connections.md).
-
-## What’s new in 1.3.6 · build 34
-
-Scarrlett buffers more of the current song and retries a silent AAC stream near the point where the audio dropped out. Improved duration checks help prevent early skips and silent overruns.
-
-[Playback fixes and release notes](Update-1.3.6.md)
-
-## Highlights from 1.3.0
-
-<img src="Sources/Scarrlett.xcassets/ScarrlettMonogram.appiconset/icon_128x128.png" align="right" width="88" alt="Scarrlett’s red monogram">
-
-- **Settings inside the player.** Press **⌘,** for General or click your avatar for Profile. Search across sections, edit your profile and check for updates while the playback bar stays available. On narrow windows use the Settings back button to browse categories.
-- **Appearance.** Champagne highlights complement the crimson waves. Customize the accent in Appearance.
-- **More controls.** Pin the main window, put the mini player on all desktops, see the next lyric, keep the seek handle visible or try a local EQ preset.
-- **Liquid Glass profile.** The profile and editor now use glass controls, a framed portrait and Scarrlett’s crimson waves. Library shortcuts adapt to narrow windows.
-- **Profile & Settings.** Click the avatar or press **⌘,**. Edit your profile, view listening time and favourite artists, search settings and create themes. Signed-in profile edits sync separately from your library.
-- **Listening controls.** Tune local audio with a three-band equalizer, level normalization and crossfade. Choose a streaming quality preference, set the mini player width and manage offline audio in Downloads.
-- **Library replaces the Liked Songs tab.** Your hearts are the first thing you see. Switch between Liked Songs, Playlists, Albums, Artists and Saved Playlists. Search within any section while your music keeps playing.
-- **Your playlists.** Choose **New Playlist** in Library or **Add to Playlist** beside a liked streaming track. Reorder songs, include repeats and pick a cover. **More → Playlists** jumps straight to your lists.
-- **Take a copy to another Mac.** Export your library to JSON, then import it on the other Mac. You can also export individual playlists to CSV.
-- **Optional accounts.** Google sign-in and sync were confirmed on one Mac with build 25. Access is still in testing. Open **More → Profile & Settings → Account & Sync → Continue with Google**. Choose **Merge my saves** to copy guest likes and playlists. Keep a JSON backup while recovery on a second physical Mac is being verified. Public playback and local playlists work without an account.
-- **Updates.** Manage daily GitHub update checks in Settings → General. The native updater verifies signed releases before installation.
-
-[What’s in 1.1.8](Update-1.1.8.md) · [Privacy and storage](Docs/Privacy.md) · [Release process](Docs/Releasing.md)
-
-## Get started
-
-1. Download the ZIP, unzip it and drag **Scarrlett.app** into Applications. This build is locally signed and has no Apple notarisation. macOS may block it on first launch. You can also [build it from source](#build-from-source).
-2. Choose a song on **Home**, browse **Explore** or press **⌘K** to search. Streaming requires internet access. No separate player, account or pasted URL is required for public tracks.
-3. Click the cover, title or credits in the bottom bar to open **Now Playing**. Switch between **Artwork** and **Lyrics**. Press **Esc** to go back.
-4. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **Online lyric lookup**. Choose individual sources in Settings → Lyrics.
+1. Choose a song on **Home**, browse **Explore** or press **⌘K** to search. Streaming requires internet access. No separate player, account or pasted URL is required for public tracks.
+2. Click the cover, title or credits in the bottom bar to open **Now Playing**. Switch between **Artwork** and **Lyrics**. Press **Esc** to go back.
+3. To enable online lyrics, open the sliders menu **Appearance and lyrics** and turn on **Online lyric lookup**. Choose individual sources in Settings → Lyrics.
 
 ### Follow the music
 
@@ -166,7 +88,7 @@ Timing and translations depend on the recording. Scarrlett uses supplied word, s
 
 Scarrlett is an independent project. It uses an unofficial YouTube Music integration for public recordings. Some tracks require sign-in or are unavailable in certain regions. Service changes can affect playback.
 
-## Build from source
+## Building from source
 
 With Xcode 26 or later installed, open `Scarrlett.xcodeproj`, select the **Scarrlett** scheme and press **⌘R**. To create a locally signed release ZIP in the parent directory, run the following from the repository root.
 
@@ -177,3 +99,36 @@ bash package.sh GCC_GENERATE_DEBUGGING_SYMBOLS=NO
 The default build uses SwiftUI, AVFoundation, URLSession, Keychain and SQLite. See [account setup](Docs/Accounts.md) before connecting a fork to your own backend. The distribution build includes a pinned Ed25519 public key. Its lyrics and playback design draw inspiration from [ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
 [Testing and diagnostics](Tests/README.md) · [Report an issue](https://github.com/SirrCartierr/Scarrlett/issues)
+
+## Notes
+
+Use only files and services you have permission to access. Availability depends on the provider and your region. See [Privacy](Docs/Privacy.md), [Terms](Docs/Terms.md) and [Connections](Docs/Connections.md) before linking an account.
+
+## Contributing
+
+Check [open issues](https://github.com/SirrCartierr/Scarrlett/issues) first. For bugs, include your macOS version, Scarrlett build and steps to reproduce. Remove private library data and tokens. For a pull request, describe what changed and include the tests you ran.
+
+> Use your own backend and credentials for independent deployments. The source code license does not provide access to hosted accounts, private services or signing keys.
+
+## License
+
+Copyright © 2026–2027 Ammar Azali and Scarrlett contributors.
+
+Scarrlett’s original code is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only), without warranty. Third-party music, lyrics, artwork and trademarks remain with their respective owners.
+
+## Acknowledgements
+
+- [Aeri](https://github.com/grapedjuice/aeri), formerly ytm-rs, inspired the listening preferences, lyrics experience and README structure.
+- [LRCLIB](https://lrclib.net/) and the [other lyric providers](Docs/Guide.md#finding-lyrics) supply timing and lyrics when available.
+- [Supabase](https://supabase.com/) supports optional account sync.
+- [Expand Marketing](https://www.expandmarketing.io/) inspired the download website layout.
+
+## Star History
+
+[![Scarrlett star history](https://api.star-history.com/chart?repos=SirrCartierr/Scarrlett&type=date&legend=bottom-right)](https://www.star-history.com/#SirrCartierr/Scarrlett&Date)
+
+## Contributors
+
+[![Scarrlett contributors](https://contrib.rocks/image?repo=SirrCartierr/Scarrlett)](https://github.com/SirrCartierr/Scarrlett/graphs/contributors)
+
+[See everyone who contributed](https://github.com/SirrCartierr/Scarrlett/graphs/contributors).
