@@ -8,6 +8,7 @@
     <a href="https://github.com/SirrCartierr/Scarrlett/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SirrCartierr/Scarrlett/total?style=flat-square&amp;color=333"></a>
     <img alt="macOS 26+ on Apple silicon" src="https://img.shields.io/badge/macOS_26+-Apple_silicon-333?style=flat-square">
     <a href="LICENSE"><img alt="GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-333?style=flat-square"></a>
+    <a href="LICENSE-DOCS.md"><img alt="Documentation CC BY-SA 4.0" src="https://img.shields.io/badge/docs-CC_BY--SA_4.0-333?style=flat-square"></a>
   </p>
   <p>
     <a href="https://sirrcartierr.github.io/Scarrlett/">Website</a> ·
@@ -106,6 +107,8 @@ Use only files and services you have permission to access. Availability depends 
 
 ## Contributing
 
+Read the [contributing guide](CONTRIBUTING.md) before submitting changes. For security concerns, [report privately](SECURITY.md).
+
 Check [open issues](https://github.com/SirrCartierr/Scarrlett/issues) first. For bugs, include your macOS version, Scarrlett build and steps to reproduce. Remove private library data and tokens. For a pull request, describe what changed and include the tests you ran.
 
 > Use your own backend and credentials for independent deployments. The source code license does not provide access to hosted accounts, private services or signing keys.
@@ -115,6 +118,8 @@ Check [open issues](https://github.com/SirrCartierr/Scarrlett/issues) first. For
 Copyright © 2026–2027 Ammar Azali and Scarrlett contributors.
 
 Scarrlett’s original code is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only), without warranty. Third-party music, lyrics, artwork and trademarks remain with their respective owners.
+
+Original documentation and website guide text are licensed under [CC BY-SA 4.0](LICENSE-DOCS.md). See [copyright and scope](COPYRIGHT.md) and [third-party notices](NOTICE.md) before reusing material.
 
 ### Branding and trademarks
 
