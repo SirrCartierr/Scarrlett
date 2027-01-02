@@ -27,7 +27,7 @@ Follow a verse without losing your place. Scarrlett highlights each word when ti
 
 ## Table of contents
 
-[Features](#features) · [Screenshots](#screenshots) · [Installation](#installation) · [Usage](#usage) · [Building from source](#building-from-source) · [Notes](#notes) · [Contributing](#contributing) · [License](#license) · [Acknowledgements](#acknowledgements) · [Star history](#star-history) · [Contributors](#contributors)
+[Features](#features) · [Screenshots](#screenshots) · [Installation](#installation) · [Usage](#usage) · [Building from source](#building-from-source) · [Notes](#notes) · [Contributing](#contributing) · [License](#license) · [Branding](TRADEMARK.md) · [Acknowledgements](#acknowledgements) · [Star history](#star-history) · [Contributors](#contributors)
 
 ## Features
 
@@ -115,6 +115,10 @@ Check [open issues](https://github.com/SirrCartierr/Scarrlett/issues) first. For
 Copyright © 2026–2027 Ammar Azali and Scarrlett contributors.
 
 Scarrlett’s original code is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only), without warranty. Third-party music, lyrics, artwork and trademarks remain with their respective owners.
+
+### Branding and trademarks
+
+The Scarrlett name, red monogram and cursive wordmark identify official releases. See the [branding and trademark policy](TRADEMARK.md) for examples of how to credit Scarrlett, share official builds and brand an independent fork.
 
 ## Acknowledgements
 
